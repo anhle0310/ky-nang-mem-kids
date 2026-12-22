@@ -1,0 +1,16 @@
+{
+  "name": "Hành Trình Trưởng Thành (8-18 Tuổi)",
+  "short_name": "Kỹ Năng Mềm",
+  "description": "Ứng dụng học kỹ năng mềm, tư duy phản biện, tâm lý xã hội và nhân cách hàng ngày cho trẻ.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FFFBF5",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "assets/images/lesson3_curiosity_questions.jpg",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
