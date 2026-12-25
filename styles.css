@@ -134,15 +134,35 @@ body {
   border-radius: 50%;
 }
 
+/* Real-time Date & Schedule Bar */
+.datetime-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.live-clock {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Profile Bar */
 .profile-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px dashed var(--border);
 }
 
@@ -502,7 +522,7 @@ p {
   margin: 10px 0 6px;
 }
 
-input[type="date"], input[type="password"] {
+input[type="date"], input[type="password"], input[type="number"] {
   width: 100%;
   padding: 11px 12px;
   border: 1.5px solid var(--border);
@@ -866,9 +886,14 @@ textarea:focus, input[type="text"]:focus, select:focus {
   display: none !important;
 }
 
+.reward-item .btn-sm {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .toast {
   position: fixed;
-  top: 74px;
+  bottom: 76px;
   left: 50%;
   transform: translateX(-50%);
   background: #0f172a;
@@ -881,4 +906,5 @@ textarea:focus, input[type="text"]:focus, select:focus {
   box-shadow: var(--shadow-md);
   max-width: 90%;
   text-align: center;
+  pointer-events: none;
 }

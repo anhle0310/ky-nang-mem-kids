@@ -14,8 +14,12 @@
   let aiBusyDaily = false;
   let aiBusyPersonalityId = null;
   let aiStatusNote = "";
+  const REWARD_ICONS = ["🎁", "🍲", "📚", "🍦", "🚲", "🏕️", "🎬", "⚽", "🧩", "🎨", "🏛️", "⭐"];
   let editingProfileId = null; // null = list view, "NEW" = create form, "<id>" = edit form
   let draftProfile = null;
+  let editingRewardId = null;
+  let draftRewardIcon = "🎁";
+  let lastRenderedDateStr = "";
 
   function getTodayStr() {
     const d = new Date();
@@ -23,6 +27,39 @@
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
+  }
+
+  function getLiveDateTimeInfo() {
+    const now = new Date();
+    const daysVi = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+    const dow = now.getDay();
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const yyyy = now.getFullYear();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const min = String(now.getMinutes()).padStart(2, "0");
+    const isWeekend = dow === 0 || dow === 6;
+    return {
+      dayName: daysVi[dow],
+      dateLabel: `${dd}/${mm}/${yyyy}`,
+      timeLabel: `${hh}:${min}`,
+      fullLabel: `🕒 ${daysVi[dow]}, ${dd}/${mm}/${yyyy} • ${hh}:${min}`,
+      isWeekend,
+      autoDayType: isWeekend ? "weekend" : "weekday"
+    };
+  }
+
+  function getEffectiveDayType() {
+    if (state.dayTypeMode === "weekday") return "weekday";
+    if (state.dayTypeMode === "weekend") return "weekend";
+    return getLiveDateTimeInfo().autoDayType;
+  }
+
+  function getActiveRewards() {
+    if (Array.isArray(state.customRewards) && state.customRewards.length > 0) {
+      return state.customRewards;
+    }
+    return AppData.rewards;
   }
 
   function defaultProfileState() {
@@ -83,6 +120,11 @@
             parsed.byProfile[k] = ensureProfileShape(parsed.byProfile[k]);
           });
           parsed.parentPin = parsed.parentPin || DEFAULT_PIN;
+          parsed.dayTypeMode = parsed.dayTypeMode || "auto";
+          parsed.customRewards =
+            Array.isArray(parsed.customRewards) && parsed.customRewards.length > 0
+              ? parsed.customRewards
+              : AppData.rewards.map((r) => ({ ...r }));
           parsed.geminiApiKey = parsed.geminiApiKey || "";
           parsed.geminiModel = parsed.geminiModel || "gemini-4-hydrogen";
           parsed.detectedModels = Array.isArray(parsed.detectedModels) ? parsed.detectedModels : [];
@@ -112,7 +154,8 @@
       childTab: "today",
       parentTab: "overview",
       activeProfileId: initialProfiles[0].id,
-      dayType: "weekday",
+      dayTypeMode: "auto",
+      customRewards: AppData.rewards.map((r) => ({ ...r })),
       parentPin: DEFAULT_PIN,
       geminiApiKey: "",
       geminiModel: "gemini-4-hydrogen",
@@ -239,12 +282,19 @@
       )
       .join("");
 
+    const dt = getLiveDateTimeInfo();
+    const clockEl = document.getElementById("liveDateTime");
+    if (clockEl) clockEl.textContent = dt.fullLabel;
+
+    const effDayType = getEffectiveDayType();
+    const isAuto = !state.dayTypeMode || state.dayTypeMode === "auto";
     const dayBtn = document.getElementById("btnDayType");
-    if (state.dayType === "weekday") {
-      dayBtn.textContent = `📅 Ngày thường (${profile.weekdayTime})`;
+    if (effDayType === "weekday") {
+      dayBtn.textContent = `${isAuto ? "📅 Tự động • Ngày thường" : "📅 Ngày thường"} (${profile.weekdayTime})`;
     } else {
-      dayBtn.textContent = `🌞 Cuối tuần (${profile.weekendTime})`;
+      dayBtn.textContent = `${isAuto ? "🌞 Tự động • Cuối tuần" : "🌞 Nghỉ lễ / Cuối tuần"} (${profile.weekendTime})`;
     }
+    lastRenderedDateStr = getTodayStr();
   }
 
   function renderBottomNav() {
@@ -443,7 +493,7 @@
     }
 
     const step = Math.min(Math.max(pState.currentStep || 0, 0), 4);
-    const recommendedTime = state.dayType === "weekday" ? profile.weekdayTime : profile.weekendTime;
+    const recommendedTime = getEffectiveDayType() === "weekday" ? profile.weekdayTime : profile.weekendTime;
     const isCompleted = pState.completedLessons.includes(lesson.id);
     const isQuizSubmitted = !!pState.quizSubmitted[lesson.id];
 
@@ -642,7 +692,7 @@
       </div>
       <div class="card">
         <h3>Chọn phần thưởng trải nghiệm</h3>
-        ${AppData.rewards
+        ${getActiveRewards()
           .map((rw) => {
             const canBuy = totalPts >= rw.cost;
             return `
@@ -1085,6 +1135,54 @@
               .join("")}
           </tbody>
         </table>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <span class="tag tag-rose">🎁 Quà Đổi Điểm Gia Đình</span>
+            <h2>Tự chọn Phần Quà &amp; Mức Điểm</h2>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="App.resetDefaultRewards()">🔄 Quà mặc định</button>
+        </div>
+        <p class="muted">Bố/Mẹ tự thêm, sửa hoặc xóa các phần quà phù hợp với gia đình. Danh sách này sẽ hiện ngay trong tab <strong>🎁 Đổi Quà</strong> của các bé.</p>
+
+        ${getActiveRewards()
+          .map(
+            (rw) => `
+            <div class="reward-item" style="${editingRewardId === rw.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
+              <div style="display:flex; gap:10px; align-items:center;">
+                <span style="font-size:22px;">${escapeHtml(rw.icon || "🎁")}</span>
+                <div>
+                  <div style="font-weight:700; font-size:13.5px;">${escapeHtml(rw.title)}</div>
+                  <div class="muted" style="font-size:12px;">Cần <strong>${rw.cost} điểm</strong></div>
+                </div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-outline btn-sm" onclick="App.startEditReward('${rw.id}')">✏️</button>
+                <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteReward('${rw.id}')">🗑️</button>
+              </div>
+            </div>`
+          )
+          .join("")}
+
+        <div class="theory-box" style="margin-top:12px; border-left-color:var(--emerald); background:#f8fafc;">
+          <div style="font-weight:800; font-size:13px; margin-bottom:8px;">
+            ${editingRewardId ? "✏️ Đang sửa phần quà" : "➕ Thêm phần quà mới theo ý Bố/Mẹ"}
+          </div>
+          <div class="chip-row" style="margin-bottom:8px;">
+            ${REWARD_ICONS.map(
+              (ic) =>
+                `<button type="button" class="avatar-pick ${draftRewardIcon === ic ? "selected" : ""}" style="width:34px;height:34px;font-size:17px;" onclick="App.pickRewardIcon('${ic}')">${ic}</button>`
+            ).join("")}
+          </div>
+          <input type="text" id="rewardTitleInput" placeholder="Tên phần quà (VD: Đi ăn kem, Mua 1 cuốn truyện, Chọn phim cuối tuần...)" />
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="number" id="rewardCostInput" min="10" step="10" placeholder="Số điểm (VD: 80)" style="margin-bottom:0; max-width:160px;" />
+            <button class="btn btn-emerald btn-sm" onclick="App.saveCustomReward()">${editingRewardId ? "💾 Lưu sửa" : "➕ Thêm quà"}</button>
+            ${editingRewardId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditReward()">Hủy</button>` : ""}
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -1540,7 +1638,20 @@
       render();
     },
     toggleDayType() {
-      state.dayType = state.dayType === "weekday" ? "weekend" : "weekday";
+      const autoType = getLiveDateTimeInfo().autoDayType;
+      if (!state.dayTypeMode || state.dayTypeMode === "auto") {
+        // Bấm lần 1: đổi tạm sang chế độ ngược với hôm nay (ví dụ ngày lễ giữa tuần)
+        state.dayTypeMode = autoType === "weekday" ? "weekend" : "weekday";
+        showToast(
+          state.dayTypeMode === "weekend"
+            ? "🌞 Đã chuyển tạm sang thời lượng Nghỉ lễ / Cuối tuần!"
+            : "📅 Đã chuyển tạm sang thời lượng Ngày thường!"
+        );
+      } else {
+        // Bấm lần 2: quay về Tự động theo lịch tuần
+        state.dayTypeMode = "auto";
+        showToast("🕒 Đã bật chế độ Tự động chọn thời lượng theo lịch tuần!");
+      }
       saveState();
       render();
     },
@@ -1711,7 +1822,7 @@
     },
     redeemReward(rewardId) {
       const pState = getPState();
-      const rw = AppData.rewards.find((r) => r.id === rewardId);
+      const rw = getActiveRewards().find((r) => r.id === rewardId);
       if (!rw || getTotalPoints(pState) < rw.cost) return;
       pState.spentPoints = (pState.spentPoints || 0) + rw.cost;
       pState.redeemedRewards.unshift({
@@ -1720,6 +1831,93 @@
       });
       saveState();
       showToast("🎉 Đã đổi quà! Nhớ khoe với Bố/Mẹ nhé!");
+      render();
+    },
+    pickRewardIcon(icon) {
+      draftRewardIcon = icon;
+      const tVal = (document.getElementById("rewardTitleInput") || {}).value || "";
+      const cVal = (document.getElementById("rewardCostInput") || {}).value || "";
+      render();
+      const tEl = document.getElementById("rewardTitleInput");
+      const cEl = document.getElementById("rewardCostInput");
+      if (tEl) tEl.value = tVal;
+      if (cEl) cEl.value = cVal;
+    },
+    startEditReward(rewardId) {
+      const rw = getActiveRewards().find((r) => r.id === rewardId);
+      if (!rw) return;
+      editingRewardId = rewardId;
+      draftRewardIcon = rw.icon || "🎁";
+      render();
+      const tEl = document.getElementById("rewardTitleInput");
+      const cEl = document.getElementById("rewardCostInput");
+      if (tEl) {
+        tEl.value = rw.title;
+        tEl.focus();
+      }
+      if (cEl) cEl.value = rw.cost;
+    },
+    cancelEditReward() {
+      editingRewardId = null;
+      draftRewardIcon = "🎁";
+      render();
+    },
+    saveCustomReward() {
+      const tEl = document.getElementById("rewardTitleInput");
+      const cEl = document.getElementById("rewardCostInput");
+      const title = (tEl ? tEl.value : "").trim();
+      const cost = parseInt(cEl ? cEl.value : "", 10);
+      if (!title) {
+        showToast("Vui lòng nhập tên phần quà!");
+        return;
+      }
+      if (!cost || cost < 5) {
+        showToast("Vui lòng nhập số điểm hợp lệ (từ 5 điểm trở lên)!");
+        return;
+      }
+      if (!Array.isArray(state.customRewards) || !state.customRewards.length) {
+        state.customRewards = AppData.rewards.map((r) => ({ ...r }));
+      }
+      if (editingRewardId) {
+        const idx = state.customRewards.findIndex((r) => r.id === editingRewardId);
+        if (idx >= 0) {
+          state.customRewards[idx] = { id: editingRewardId, title, cost, icon: draftRewardIcon || "🎁" };
+        }
+        showToast("✅ Đã cập nhật phần quà!");
+      } else {
+        state.customRewards.push({
+          id: "rw_" + Date.now(),
+          title,
+          cost,
+          icon: draftRewardIcon || "🎁"
+        });
+        showToast("🎁 Đã thêm phần quà mới cho các bé!");
+      }
+      editingRewardId = null;
+      draftRewardIcon = "🎁";
+      saveState();
+      render();
+    },
+    deleteReward(rewardId) {
+      if (!Array.isArray(state.customRewards) || !state.customRewards.length) {
+        state.customRewards = AppData.rewards.map((r) => ({ ...r }));
+      }
+      if (state.customRewards.length <= 1) {
+        showToast("Cần giữ lại ít nhất 1 phần quà trong danh sách!");
+        return;
+      }
+      state.customRewards = state.customRewards.filter((r) => r.id !== rewardId);
+      if (editingRewardId === rewardId) editingRewardId = null;
+      saveState();
+      showToast("🗑️ Đã xóa phần quà khỏi danh sách.");
+      render();
+    },
+    resetDefaultRewards() {
+      state.customRewards = AppData.rewards.map((r) => ({ ...r }));
+      editingRewardId = null;
+      draftRewardIcon = "🎁";
+      saveState();
+      showToast("🔄 Đã khôi phục 4 phần quà mặc định!");
       render();
     },
     simulateTwoWeeks() {
@@ -2119,6 +2317,16 @@
       }
     }
   });
+
+  // Cập nhật đồng hồ thời gian thực mỗi 15 giây & tự làm mới khi qua 00:00 sang ngày mới
+  setInterval(function () {
+    const dt = getLiveDateTimeInfo();
+    const clockEl = document.getElementById("liveDateTime");
+    if (clockEl) clockEl.textContent = dt.fullLabel;
+    if (lastRenderedDateStr && getTodayStr() !== lastRenderedDateStr) {
+      render();
+    }
+  }, 15000);
 
   render();
 })();
