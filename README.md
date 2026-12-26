@@ -1,4 +1,4 @@
-# La Bàn Trưởng Thành (8 – 18 Tuổi)
+# Hành Tinh Tò Mò (8 – 18 Tuổi)
 
 Ứng dụng Web Di động (Mobile Web App / PWA) đào tạo kỹ năng mềm, tư duy phản biện, tâm lý học xã hội và nhân cách đạo đức hàng ngày cho trẻ em.
 

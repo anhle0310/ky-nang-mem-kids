@@ -1,6 +1,6 @@
 {
-  "name": "Hành Trình Trưởng Thành (8-18 Tuổi)",
-  "short_name": "Kỹ Năng Mềm",
+  "name": "Hành Tinh Tò Mò (8–18 Tuổi)",
+  "short_name": "Hành Tinh Tò Mò",
   "description": "Ứng dụng học kỹ năng mềm, tư duy phản biện, tâm lý xã hội và nhân cách hàng ngày cho trẻ.",
   "start_url": "./index.html",
   "display": "standalone",
@@ -10,7 +10,7 @@
     {
       "src": "assets/images/lesson3_curiosity_questions.jpg",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/jpeg"
     }
   ]
 }
