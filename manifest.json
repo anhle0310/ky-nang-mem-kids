@@ -1,11 +1,11 @@
 {
-  "name": "Hành Tinh Tò Mò (8–18 Tuổi)",
+  "name": "Hành Tinh Tò Mò",
   "short_name": "Hành Tinh Tò Mò",
-  "description": "Ứng dụng học kỹ năng mềm, tư duy phản biện, tâm lý xã hội và nhân cách hàng ngày cho trẻ.",
+  "description": "Ứng dụng khám phá kỹ năng mềm, tư duy phản biện, tâm lý xã hội và nhân cách hàng ngày cho trẻ dưới 18 tuổi.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#FFFBF5",
-  "theme_color": "#2563EB",
+  "background_color": "#0B1120",
+  "theme_color": "#312E81",
   "icons": [
     {
       "src": "assets/images/lesson3_curiosity_questions.jpg",

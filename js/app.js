@@ -417,23 +417,22 @@
     } else {
       const loggedProfile = getChildByIdEnriched(loggedInChildId);
       if (loggedProfile) {
-        document.getElementById("headerSubtitle").textContent = `${loggedProfile.name} • ${loggedProfile.band.label}`;
+        document.getElementById("headerSubtitle").textContent = `Chuyến khám phá của ${loggedProfile.name}`;
         if (badgeEl) {
-          const recTime = dt.isWeekend ? loggedProfile.weekendTime : loggedProfile.weekdayTime;
-          badgeEl.textContent = `${dt.isWeekend ? "🌞 Cuối tuần" : "📅 Ngày thường"} • ${recTime}`;
+          badgeEl.textContent = dt.isWeekend ? "🌞 Cuối tuần vui vẻ" : "✨ Hôm nay";
           badgeEl.classList.remove("hidden");
         }
         if (stripEl) stripEl.classList.remove("hidden");
         if (pillsWrap) {
           pillsWrap.innerHTML = `
             <div class="child-session-bar">
-              <span class="tag tag-blue" style="font-size:12px;">${escapeHtml(loggedProfile.displayName)}</span>
-              <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.logoutChildAccount()">🔄 Đổi bé / Đăng xuất</button>
+              <span class="session-pill">${escapeHtml(loggedProfile.avatar || "🧒")} ${escapeHtml(loggedProfile.name)}</span>
+              <button class="btn-header-ghost" onclick="App.logoutChildAccount()">🔄 Đổi tài khoản</button>
             </div>
           `;
         }
       } else {
-        document.getElementById("headerSubtitle").textContent = "Chọn tên bé để đăng nhập vào học";
+        document.getElementById("headerSubtitle").textContent = "Khám phá điều hay mỗi ngày";
         if (badgeEl) badgeEl.classList.add("hidden");
         if (stripEl) stripEl.classList.add("hidden");
       }
@@ -647,17 +646,16 @@
         : allChildren.filter((c) => (c.ownerParentId || state.parents[0].id) === childLoginParentFilter);
 
     return `
-      <div class="card">
-        <div style="text-align:center;">
-          <div style="font-size:38px;">👋</div>
-          <span class="tag tag-blue">Cổng Đăng nhập của Các Bé</span>
-          <h2 style="margin-top:8px;">Chọn tên của con để vào học</h2>
-          <p class="muted">Mỗi bé có tài khoản và bài học riêng do Bố/Mẹ tạo. Chạm vào tên của con nhé!</p>
-        </div>
+      <div class="portal-banner">
+        <div style="font-size:40px; line-height:1.1;">🪐✨</div>
+        <h2>Ai sẵn sàng khám phá hôm nay?</h2>
+        <p>Chạm vào tên của mình để mở hành trình riêng nhé!</p>
+      </div>
 
+      <div class="card">
         ${
           hasMultipleParents
-            ? `<div class="chip-row" style="justify-content:center; margin-top:8px;">
+            ? `<div class="chip-row" style="justify-content:center; margin-bottom:10px;">
                 <button class="chip-select ${childLoginParentFilter === "ALL" ? "selected" : ""}" onclick="App.setChildLoginParentFilter('ALL')">Tất cả (${allChildren.length})</button>
                 ${state.parents
                   .map(
@@ -669,7 +667,7 @@
             : ""
         }
 
-        <div class="child-picker-list">
+        <div class="child-picker-list" style="margin-top:0;">
           ${
             filtered.length
               ? filtered
@@ -681,19 +679,22 @@
                         <div style="display:flex; align-items:center; gap:12px;">
                           <div class="child-login-avatar">${escapeHtml(c.avatar || "🧒")}</div>
                           <div>
-                            <div style="font-weight:800; font-size:15px; color:var(--text-main);">${escapeHtml(c.name)} <span style="font-weight:600; color:var(--primary);">(${escapeHtml(c.ageInfo.displayAge)})</span></div>
-                            <div class="muted" style="font-size:12px;">Phụ huynh: <strong>${escapeHtml(pName)}</strong></div>
-                            <div class="muted" style="font-size:11.5px;">${escapeHtml(c.band.label)} • ${c.screenAllowed ? escapeHtml(c.weekdayTime) : "Tương tác không màn hình"}</div>
+                            <div style="font-weight:800; font-size:16px; color:var(--text-main);">${escapeHtml(c.name)}</div>
+                            ${
+                              hasMultipleParents
+                                ? `<div class="muted" style="font-size:12px;">Gia đình: <strong>${escapeHtml(pName)}</strong></div>`
+                                : `<div class="muted" style="font-size:12px;">Sẵn sàng cho chặng mới!</div>`
+                            }
                           </div>
                         </div>
                         <span class="tag ${hasPin ? "tag-violet" : "tag-green"}" style="white-space:nowrap; flex-shrink:0;">
-                          ${hasPin ? "🔐 Đăng nhập" : "👉 Vào ngay"}
+                          ${hasPin ? "🔐 Vào lớp" : "🚀 Bắt đầu"}
                         </span>
                       </button>
                     `;
                   })
                   .join("")
-              : `<p class="muted" style="text-align:center; padding:12px 0;">Phụ huynh này chưa tạo hồ sơ bé nào.</p>`
+              : `<p class="muted" style="text-align:center; padding:12px 0;">Chưa có tài khoản bé nào ở mục này.</p>`
           }
         </div>
       </div>
@@ -811,15 +812,14 @@
     if (lockedToday) {
       const doneLesson = lessons.find((l) => l.id === pState.lastCompletedLessonId) || lessons[0];
       return `
-        ${renderHeroCard(pState, "🎉 Đã xong bài hôm nay", totalPts, profile)}
+        ${renderHeroCard(pState, "🎉 Đã xong chặng hôm nay", totalPts, profile)}
         <div class="locked-card">
-          <div style="font-size:44px; margin-bottom:6px;">🌙⏳</div>
-          <span class="tag tag-green">Hoàn thành xuất sắc nhiệm vụ ngày hôm nay!</span>
+          <div style="font-size:44px; margin-bottom:6px;">🌙✨</div>
+          <span class="tag tag-green">Tuyệt vời!</span>
           <h2 style="margin-top:10px;">Hẹn gặp lại ${escapeHtml(profile.name)} vào ngày mai nhé!</h2>
-          <p class="muted">Để não bộ có thời gian ngẫm nghĩ và thực hành ngoài đời, mỗi ngày chúng ta chỉ mở khóa 1 bài mới. Bài tiếp theo sẽ tự mở khi sang ngày mới.</p>
-          <div class="theory-box" style="text-align:left; border-left-color:var(--amber); background:#fff;">
-            <strong>🎯 Nhiệm vụ ngoài đời hôm nay:</strong><br/>
-            ${escapeHtml(doneLesson.realLifeMission)}
+          <p class="muted">Bạn đã hoàn thành chặng hôm nay rồi! Thử thực hiện thử thách nhỏ bên dưới nhé — chặng mới sẽ mở vào ngày mai.</p>
+          <div class="mission-box" style="text-align:left;">
+            🎯 ${escapeHtml(doneLesson.realLifeMission)}
           </div>
           <div class="btn-row">
             <button class="btn btn-outline" onclick="App.reviewLesson('${doneLesson.id}')">📖 Xem lại bài vừa học</button>
@@ -829,8 +829,6 @@
     }
 
     const step = Math.min(Math.max(pState.currentStep || 0, 0), 4);
-    const dt = getLiveDateTimeInfo();
-    const recommendedTime = dt.isWeekend ? profile.weekendTime : profile.weekdayTime;
     const isCompleted = pState.completedLessons.includes(lesson.id);
     const isQuizSubmitted = !!pState.quizSubmitted[lesson.id];
 
@@ -841,50 +839,34 @@
     let stepBody = "";
     if (step === 0) {
       stepBody = `
-        <span class="tag tag-amber">✨ Bước 1/5 • Khơi gợi Tò mò</span>
         <h2>${escapeHtml(lesson.title)}</h2>
         <div class="hook-box">🤔 ${escapeHtml(lesson.hook)}</div>
-        <p class="muted" style="margin-top:10px;">Hãy nghĩ câu trả lời trong đầu trước khi sang bước Lý thuyết nhé!</p>
       `;
     } else if (step === 1) {
       const shortenTheory =
         profile.age <= 7 || profile.learningStyle === "visual" || pState.adaptiveSetting === "visual";
       const theoryItems = shortenTheory ? lesson.theory.slice(0, 2) : lesson.theory;
       stepBody = `
-        <span class="tag tag-blue">💡 Bước 2/5 • Lý thuyết Siêu gọn</span>
         <h2>${escapeHtml(lesson.title)}</h2>
         <div class="theory-box">
           ${theoryItems.map((t) => `<div class="theory-item">• ${escapeHtml(t)}</div>`).join("")}
         </div>
-        ${
-          profile.customInterestAnalysis && profile.customInterestAnalysis.customItems.length
-            ? `<div class="quiz-feedback best" style="margin-top:8px;">✨ <strong>Kết nối sở thích của con (${escapeHtml(profile.customInterestAnalysis.customItems.join(", "))}):</strong> Bố/Mẹ có thể lấy ví dụ từ sở thích này khi cùng con thảo luận bài hôm nay!</div>`
-            : ""
-        }
-        ${
-          profile.age <= 7 && lesson.girl6Note
-            ? `<div class="quiz-feedback try"><strong>👩‍👧 Gợi ý đọc cùng bé ${escapeHtml(profile.ageInfo.displayAge)}:</strong> ${escapeHtml(lesson.girl6Note)}</div>`
-            : ""
-        }
       `;
     } else if (step === 2) {
       stepBody = `
-        <span class="tag tag-green">🎨 Bước 3/5 • Dẫn chứng Trực quan</span>
-        <h2>Quan sát Tình huống</h2>
+        <h2>${escapeHtml(lesson.title)}</h2>
         <div class="lesson-img-wrap">
           <img src="${escapeHtml(lesson.image)}" alt="${escapeHtml(lesson.title)}" />
           <div class="img-caption">${escapeHtml(lesson.imageCaption)}</div>
         </div>
-        <div class="theory-box" style="border-left-color: var(--emerald);">
-          <div class="theory-item">${escapeHtml(lesson.visualStory)}</div>
+        <div class="story-box">
+          ${escapeHtml(lesson.visualStory)}
         </div>
       `;
     } else if (step === 3) {
       const allAnswered = lesson.quiz.every((_, idx) => pState.quizAnswers[`${lesson.id}_q${idx}`] !== undefined);
       stepBody = `
-        <span class="tag tag-violet">🧩 Bước 4/5 • Trắc nghiệm Phản xạ</span>
-        <h2>Chọn hết đáp án rồi bấm Nộp bài nhé!</h2>
-        <p class="muted">${isQuizSubmitted ? "🔒 Bài đã nộp — con xem lại giải thích từng câu bên dưới nhé." : "Con có thể đổi lựa chọn thoải mái trước khi bấm Nộp bài. Sau khi nộp sẽ xem đáp án đúng/sai và không đổi lại được."}</p>
+        <h2>Thử tài chọn đáp án</h2>
         ${lesson.quiz
           .map((qObj, qIdx) => {
             const ansKey = `${lesson.id}_q${qIdx}`;
@@ -902,7 +884,7 @@
                       cls = "selected-pending";
                     }
                     return `<button class="quiz-opt ${cls}" ${isQuizSubmitted ? "disabled" : ""} onclick="App.selectQuizOption('${lesson.id}', ${qIdx}, ${oIdx})">
-                      <span>${String.fromCharCode(65 + oIdx)}.</span>
+                      <span class="quiz-opt-letter">${String.fromCharCode(65 + oIdx)}</span>
                       <span>${escapeHtml(opt.text)}</span>
                     </button>`;
                   })
@@ -922,47 +904,47 @@
                         const isBusy = aiBusyRebuttalKey === ansKey;
                         return `
                           <div class="rebuttal-box">
-                            <div style="font-weight:800; font-size:13px; color:#1d4ed8; margin-bottom:6px;">
-                              🗣️ Góc Phản biện: Con có muốn bảo vệ suy nghĩ của mình không?
+                            <div style="font-weight:800; font-size:13px; color:#312e81; margin-bottom:6px;">
+                              🗣️ Có muốn bảo vệ suy nghĩ của mình không?
                             </div>
                             ${
                               !reb || (!reb.aiExplanation && !isBusy)
-                                ? `<textarea id="rebuttalInput_${ansKey}" rows="2" placeholder="Con thấy đáp án mình chọn vẫn có lý ở điểm nào? Viết lý lẽ của con vào đây nhé..." style="margin-bottom:8px;">${escapeHtml(reb ? reb.text : "")}</textarea>
+                                ? `<textarea id="rebuttalInput_${ansKey}" rows="2" placeholder="Lý lẽ của mình là gì? Viết vào đây nhé..." style="margin-bottom:8px;">${escapeHtml(reb ? reb.text : "")}</textarea>
                                    <button class="btn btn-primary btn-sm" onclick="App.analyzeQuizRebuttal('${lesson.id}', ${qIdx})">
                                      🧠 Phân tích câu phản biện
                                    </button>`
                                 : isBusy
-                                ? `<div class="rebuttal-ai-reply"><span class="spinner-inline" style="border-color:rgba(37,99,235,0.25); border-top-color:var(--primary);"></span> Đang lắng nghe và phân tích lý lẽ của con bằng AI...</div>`
+                                ? `<div class="rebuttal-ai-reply"><span class="spinner-inline" style="border-color:rgba(79,70,229,0.25); border-top-color:var(--primary);"></span> Đang lắng nghe và phân tích lý lẽ...</div>`
                                 : `
                                   <div style="font-size:12.5px; color:var(--text-main); margin-bottom:6px;">
-                                    <strong>Lý lẽ của con:</strong> "${escapeHtml(reb.text)}"
+                                    <strong>Lý lẽ của mình:</strong> "${escapeHtml(reb.text)}"
                                   </div>
                                   <div class="rebuttal-ai-reply">
-                                    <strong>🤖 Phân tích phản biện${reb.isAi ? "" : " (Offline)"}:</strong><br/>
+                                    <strong>🤖 Phản hồi${reb.isAi ? "" : " (Offline)"}:</strong><br/>
                                     ${escapeHtml(reb.aiExplanation)}
                                   </div>
                                   ${
                                     !reb.childDecision
-                                      ? `<div style="font-size:12.5px; font-weight:700; margin-top:10px; margin-bottom:6px;">Sau khi nghe giải thích, con thấy sao?</div>
+                                      ? `<div style="font-size:12.5px; font-weight:700; margin-top:10px; margin-bottom:6px;">Sau khi đọc giải thích, bạn thấy sao?</div>
                                          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                           <button class="btn btn-emerald btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'agree')">✅ Đồng ý với lời giải thích</button>
+                                           <button class="btn btn-emerald btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'agree')">✅ Đồng ý</button>
                                            <button class="btn btn-amber btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'disagree')">🤔 Không đồng ý</button>
                                          </div>`
                                       : reb.childDecision === "agree"
-                                      ? `<div class="rebuttal-approved">🌟 Tuyệt vời! Con đã lắng nghe lý lẽ và điều chỉnh suy nghĩ rất chín chắn!</div>`
+                                      ? `<div class="rebuttal-approved">🌟 Tuyệt vời! Cảm ơn bạn đã lắng nghe và trao đổi rất cởi mở!</div>`
                                       : reb.parentDecision === "approved"
                                       ? `<div class="rebuttal-approved">
-                                           ⭐ Bố/Mẹ đã ĐỒNG Ý với phản biện của con! Con nhận được <strong>+${reb.points || 15} điểm &amp; 1 ⭐ Sao thưởng phản biện</strong>!
+                                           ⭐ Bố/Mẹ đã ĐỒNG Ý với phản biện của bạn! Nhận ngay <strong>+${reb.points || 15} điểm &amp; 1 ⭐ Sao thưởng</strong>!
                                            ${reb.parentNote ? `<div style="font-weight:400; margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
                                          </div>`
                                       : reb.parentDecision === "rejected"
                                       ? `<div class="rebuttal-ai-reply">
-                                           📘 Bố/Mẹ đã trao đổi cùng con và chọn giữ nguyên đáp án của bài học. Khen con đã rất dũng cảm tranh luận văn minh!
+                                           📘 Bố/Mẹ đã trao đổi cùng bạn và giữ nguyên đáp án bài học. Rất khen tinh thần tranh luận thẳng thắn!
                                            ${reb.parentNote ? `<div style="margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
                                          </div>`
                                       : `<div class="rebuttal-parent-call">
-                                           💬 <strong>Con hãy đem câu hỏi này ra nói chuyện trực tiếp với Bố/Mẹ nhé!</strong><br/>
-                                           Hãy trình bày rõ lý lẽ của con — nếu Bố/Mẹ thấy thuyết phục và bấm <strong>Đồng ý</strong> trong Góc Phụ Huynh, con sẽ nhận được <strong>⭐ Sao thưởng (+${reb.points || 15} điểm)</strong> cho câu hỏi này!
+                                           💬 <strong>Hãy nói chuyện trực tiếp với Bố/Mẹ về câu hỏi này nhé!</strong><br/>
+                                           Nếu Bố/Mẹ đồng ý với lập luận của bạn, bạn sẽ nhận ngay <strong>⭐ Sao thưởng (+${reb.points || 15} điểm)</strong>!
                                          </div>`
                                   }
                                 `
@@ -979,7 +961,7 @@
         ${
           !isQuizSubmitted
             ? `<button class="btn ${allAnswered ? "btn-emerald" : "btn-outline"}" onclick="App.submitQuiz('${lesson.id}')">
-                📩 Nộp bài trắc nghiệm &amp; Xem đáp án
+                📩 Nộp bài &amp; Xem đáp án
               </button>`
             : ""
         }
@@ -987,32 +969,31 @@
     } else {
       const savedOpen = pState.openAnswers[lesson.id] || "";
       stepBody = `
-        <span class="tag tag-rose">🌟 Bước 5/5 • Đời thực &amp; Chia sẻ</span>
-        <h2>Mang bài học ra ngoài cuộc sống!</h2>
-        <div class="theory-box" style="border-left-color: var(--amber);">
-          <strong>🎯 ${escapeHtml(lesson.realLifeMission)}</strong>
+        <h2>🎯 Thử thách hôm nay</h2>
+        <div class="mission-box">
+          ${escapeHtml(lesson.realLifeMission)}
         </div>
         ${
           lesson.hasOpenQuestion
             ? `
             <div class="quiz-q" style="margin-top:12px;">
-              <div class="quiz-q-title">💬 Câu hỏi mở (Gửi Bố/Mẹ đánh giá):</div>
+              <div class="quiz-q-title">💬 Suy nghĩ riêng của mình:</div>
               <p>${escapeHtml(lesson.openQuestion)}</p>
-              <textarea id="openAnswerInput" rows="3" placeholder="Con có thể gõ suy nghĩ vào đây, hoặc kể trực tiếp cho Bố/Mẹ nghe...">${escapeHtml(savedOpen)}</textarea>
-              <button class="btn btn-outline btn-sm" onclick="App.saveOpenAnswer('${lesson.id}')">💾 Lưu câu trả lời gửi Bố/Mẹ</button>
+              <textarea id="openAnswerInput" rows="3" placeholder="Viết suy nghĩ của mình vào đây, hoặc kể trực tiếp với Bố/Mẹ nhé...">${escapeHtml(savedOpen)}</textarea>
+              <button class="btn btn-outline btn-sm" onclick="App.saveOpenAnswer('${lesson.id}')">💾 Lưu chia sẻ</button>
             </div>`
-            : `<p class="muted" style="margin-top:10px;">Hôm nay không có câu hỏi mở — con hãy thực hành nhiệm vụ nhỏ bên trên cùng gia đình nhé!</p>`
+            : `<p class="muted" style="margin-top:10px;">Đừng quên thực hiện thử thách nhỏ ở trên ngay hôm nay nhé!</p>`
         }
         <button class="btn ${isCompleted ? "btn-outline" : "btn-emerald"}" style="margin-top:12px;" onclick="App.completeLesson('${lesson.id}')">
-          ${isCompleted ? "✅ Đã hoàn thành bài này" : "🎉 Hoàn thành bài học hôm nay (+20 điểm!)"}
+          ${isCompleted ? "✅ Đã hoàn thành bài này" : "🎉 Hoàn thành bài hôm nay (+20 điểm!)"}
         </button>
       `;
     }
 
     const blockNextFromQuiz = step === 3 && !isQuizSubmitted;
     return `
-      ${renderHeroCard(pState, `${lesson.dayLabel} • ${recommendedTime}`, totalPts, profile)}
-      <div class="card">
+      ${renderHeroCard(pState, `✨ ${lesson.dayLabel}`, totalPts, profile)}
+      <div class="card lesson-card">
         <div class="step-dots">${dotsHtml}</div>
         ${stepBody}
         <div class="btn-row">
@@ -1036,12 +1017,19 @@
     const lessons = getAvailableLessons(profile, pState);
     const currentLesson = getCurrentLesson(profile, pState);
     const lockedToday = isDailyLocked(pState);
+    const pct = lessons.length ? Math.round((pState.completedLessons.length / lessons.length) * 100) : 0;
 
     return `
       <div class="card">
-        <span class="tag tag-blue">🗺️ Lộ trình của ${escapeHtml(profile.name)}</span>
-        <h2>Chương trình ${escapeHtml(profile.band.label)} (${lessons.length} bài)</h2>
-        <p class="muted">Đã hoàn thành ${pState.completedLessons.length} bài • Tự động ưu tiên theo độ tuổi &amp; đặc tính của bé.</p>
+        <span class="tag tag-blue">🗺️ Hành trình của ${escapeHtml(profile.name)}</span>
+        <h2>Bản đồ Khám phá</h2>
+        <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:var(--text-soft);">
+          <span>Đã chinh phục ${pState.completedLessons.length}/${lessons.length} chặng</span>
+          <span style="color:var(--primary);">${pct}%</span>
+        </div>
+        <div class="progress-track" style="margin-bottom:14px;">
+          <div class="progress-fill" style="width:${pct}%;"></div>
+        </div>
         ${lessons
           .map((l) => {
             const done = pState.completedLessons.includes(l.id);
@@ -1053,12 +1041,11 @@
                 <div>
                   <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:4px;">
                     <span class="tag tag-${l.pillarColor}">${escapeHtml(l.dayLabel)}</span>
-                    ${l.isCustomAdded ? `<span class="tag tag-amber">Bố/Mẹ thêm</span>` : ""}
+                    ${l.isCustomAdded ? `<span class="tag tag-amber">✨ Đặc biệt</span>` : ""}
                   </div>
-                  <div style="font-weight:700; font-size:14px;">${escapeHtml(l.title)}</div>
-                  <div class="muted" style="font-size:12px;">${escapeHtml(l.personalReason)}</div>
+                  <div style="font-weight:800; font-size:14.5px; color:var(--text-main);">${escapeHtml(l.title)}</div>
                 </div>
-                <div style="font-size:20px;">${done ? "✅" : canOpen ? "👉" : "🔒"}</div>
+                <div style="font-size:20px; flex-shrink:0;">${done ? "✅" : canOpen ? "🚀" : "🔒"}</div>
               </div>
             `;
           })
@@ -1592,7 +1579,39 @@
                 🗑️ Reset về 0đ
               </button>
             </div>
-          </div>`
+          </div>
+          ${
+            currentLesson
+              ? `<details class="parent-guide-details">
+                  <summary>
+                    <span>📚 Giáo án &amp; 5 bước sư phạm hôm nay (Chỉ Phụ huynh xem)</span>
+                    <span style="font-size:11px;">▼</span>
+                  </summary>
+                  <div style="margin-top:10px; font-size:12.5px; color:var(--text-soft);">
+                    <div><strong>Bài hiện tại:</strong> ${escapeHtml(currentLesson.dayLabel)} — ${escapeHtml(currentLesson.title)}</div>
+                    ${currentLesson.personalReason ? `<div style="margin-top:4px;"><strong>🎯 Lý do ưu tiên cho ${escapeHtml(profile.name)}:</strong> ${escapeHtml(currentLesson.personalReason)}</div>` : ""}
+                    <div style="margin-top:4px;"><strong>⏱️ Khung thời lượng tự động:</strong> Ngày thường ${escapeHtml(profile.weekdayTime)} • Cuối tuần ${escapeHtml(profile.weekendTime)}</div>
+                    <ol class="parent-guide-steps">
+                      <li><strong>Khơi gợi Tò mò:</strong> Đặt nghịch lý/tình huống kích thích bé tự suy đoán trước khi học.</li>
+                      <li><strong>Lý thuyết Siêu gọn:</strong> Chốt 2–3 ý cốt lõi theo độ tuổi (${escapeHtml(profile.band.label)}).</li>
+                      <li><strong>Dẫn chứng Trực quan:</strong> Tranh minh họa + câu chuyện thực tế giúp bé dễ liên hệ.</li>
+                      <li><strong>Trắc nghiệm Phản xạ &amp; Phản biện:</strong> Bé chọn hết mới nộp; nếu trả lời khác đáp án gợi ý có thể viết lý lẽ phản biện với AI và trao đổi với Bố/Mẹ.</li>
+                      <li><strong>Thực hành Đời thực &amp; Câu hỏi mở:</strong> Nhiệm vụ ngắn cùng gia đình để chuyển hóa thành thói quen.</li>
+                    </ol>
+                    ${
+                      profile.customInterestAnalysis && profile.customInterestAnalysis.customItems.length
+                        ? `<div class="quiz-feedback best" style="margin-top:6px;">✨ <strong>Gợi ý kết nối sở thích (${escapeHtml(profile.customInterestAnalysis.customItems.join(", "))}):</strong> Bố/Mẹ có thể lấy ví dụ từ sở thích này khi trò chuyện cùng bé sau bài học.</div>`
+                        : ""
+                    }
+                    ${
+                      currentLesson.girl6Note && profile.age <= 7
+                        ? `<div class="quiz-feedback try" style="margin-top:6px;">👩‍👧 <strong>Gợi ý đồng hành bé ${escapeHtml(profile.ageInfo.displayAge)}:</strong> ${escapeHtml(currentLesson.girl6Note)}</div>`
+                        : ""
+                    }
+                  </div>
+                </details>`
+              : ""
+          }`
             : `<p class="muted" style="margin-top:10px;">${escapeHtml(profile.band.scienceReason)}</p>`
         }
       </div>
@@ -1645,7 +1664,7 @@
           </div>
           <input type="text" id="rewardTitleInput" placeholder="Tên phần quà (VD: Đi ăn kem, Mua truyện Conan, Chọn món cuối tuần...)" />
           <div style="display:flex; gap:8px; align-items:center;">
-            <input type="number" id="rewardCostInput" min="10" step="10" placeholder="Số điểm (VD: 80)" style="margin-bottom:0; max-width:150px;" />
+            <input type="number" id="rewardCostInput" min="10" step="10" placeholder="Điểm (VD: 80)" style="margin-bottom:0; max-width:140px;" />
             <button class="btn btn-emerald btn-sm" onclick="App.saveCustomReward()">${editingRewardId ? "💾 Lưu sửa" : "➕ Thêm quà"}</button>
             ${editingRewardId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditReward()">Hủy</button>` : ""}
           </div>
@@ -1962,6 +1981,8 @@
 
   // ==================== MASTER RENDER ====================
   function render() {
+    document.body.classList.toggle("theme-parent", state.mode === "parent");
+    document.body.classList.toggle("theme-child", state.mode !== "parent");
     renderHeader();
     renderBottomNav();
     const main = document.getElementById("mainContent");
