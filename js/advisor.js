@@ -840,5 +840,36 @@ Yêu cầu nghiêm ngặt:
       parentRubric: aiLesson.parentRubric || "Đánh giá 1–5 điểm theo khả năng tự lập luận của con.",
       realLifeMission: aiLesson.realLifeMission || "Chia sẻ lại điều thú vị nhất con học được hôm nay với Bố/Mẹ."
     };
+  },
+
+  /**
+   * AI phân tích câu phản biện của trẻ khi trẻ chọn đáp án chưa đúng và giải thích lý do phù hợp độ tuổi
+   */
+  async analyzeQuizRebuttalWithAI(apiKey, payload, profile, modelId = "gemini-4-hydrogen") {
+    const prompt = `Bạn là chuyên gia tâm lý giáo dục và tư duy phản biện cho trẻ em Việt Nam.
+Thông tin bé: ${profile.name}, ${profile.ageInfo.displayAge}, giới tính ${profile.genderLabel}.
+
+Bài học: "${payload.lessonTitle}"
+Câu hỏi trắc nghiệm: "${payload.questionText}"
+Đáp án bé đã chọn (chưa phải đáp án tối ưu): "${payload.chosenText}"
+Đáp án tối ưu của bài học: "${payload.bestText}"
+Giải thích gốc của bài học: "${payload.originalFeedback}"
+
+Lý lẽ PHẢN BIỆN của bé (vì sao bé vẫn nghĩ đáp án mình chọn hợp lý):
+"${payload.rebuttalText}"
+
+Hãy trả lời trực tiếp cho bé bằng tiếng Việt thật ấm áp, tôn trọng, dễ hiểu đúng độ tuổi ${profile.ageInfo.displayAge} (tối đa 4–5 câu ngắn, không chê bai hay rao giảng):
+1. Khen ngợi tinh thần dám suy nghĩ độc lập và ghi nhận điểm có lý (nếu có) trong lập luận của bé.
+2. Phân tích rõ ràng, cụ thể vào chính lý lẽ của bé để giải thích vì sao trong tình huống xã hội/đạo đức này, đáp án "${payload.bestText}" vẫn hợp lý/an toàn/nhân văn hơn (hoặc chỉ ra hệ quả nhỏ mà bé chưa kịp nghĩ tới).
+3. Nếu bé vẫn thấy góc nhìn của mình có lý, gợi ý nhẹ rằng bé hoàn toàn có thể bấm "Không đồng ý" để thảo luận trực tiếp thêm với Bố/Mẹ.`;
+
+    return await this.callGeminiHydrogen(apiKey, prompt, false, modelId);
+  },
+
+  /**
+   * Phân tích dự phòng khi chưa có mạng hoặc chưa gắn Gemini API Key
+   */
+  analyzeQuizRebuttalOffline(payload, profile) {
+    return `Khen ${profile.name} đã rất dũng cảm đưa ra lý lẽ riêng ("${payload.rebuttalText}")! Góc nhìn của con cho thấy con có suy nghĩ độc lập. Tuy nhiên, nếu nhìn rộng ra cảm xúc và hậu quả lâu dài cho cả hai phía, lựa chọn "${payload.bestText}" vẫn giúp giải quyết tình huống bền vững và công bằng hơn (${payload.originalFeedback}). Nếu con vẫn chưa thấy thuyết phục, con cứ bấm "Không đồng ý" để đem lý lẽ này ra tranh luận trực tiếp cùng Bố/Mẹ nhé!`;
   }
 };

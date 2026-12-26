@@ -2,16 +2,32 @@
   const STORAGE_KEY = "la_ban_truong_thanh_v3";
   const DEFAULT_PIN = "1234";
   const DEFAULT_CCCD = "000000000000";
+  const DEFAULT_TOPIC_HINT = "Đồng tiền: cách sử dụng, lý do dùng tiền, cách quản lý tiền, lợi ích và nguy cơ của bé khi dùng tiền";
   const REWARD_ICONS = ["🎁", "🍲", "📚", "🍦", "🚲", "🏕️", "🎬", "⚽", "🧩", "🎨", "🏛️", "⭐"];
 
-  // Phiên mở khóa Phụ Huynh & các Bé chỉ giữ trong RAM (tự khóa lại khi tải lại trang hoặc đổi người dùng)
+  // Phiên đăng nhập chỉ giữ trong RAM (tự khóa khi tải lại trang hoặc đổi người)
   let parentUnlocked = false;
   let parentAuthView = "login"; // "login" | "register" | "forgot"
   let loginTargetParentId = null;
+
+  // Cấu trúc 2 tầng khoa học cho Góc Phụ Huynh:
+  // Tầng 1 (selectedParentChildId === null): Danh Sách Bé | Cài Đặt Phụ Huynh
+  // Tầng 2 (selectedParentChildId !== null): Không gian riêng của bé đang chọn (Tiến Độ | Quà Tặng | Cố Vấn | Hồ Sơ)
+  let parentTopTab = "children"; // "children" | "settings"
+  let selectedParentChildId = null;
+  let parentChildTab = "progress"; // "progress" | "rewards" | "advisor" | "profile"
+  let parentSubTabs = {
+    progress: "today",   // "today" | "rebuttals" | "openq"
+    advisor: "ask",      // "ask" | "bank" | "saved"
+    settings: "parent"   // "parent" | "ai" | "backup" | "durations"
+  };
+
+  // Phiên đăng nhập của các bé ở Góc Bé
   let loggedInChildId = null;
   let pendingLoginChildId = null;
   let childLoginParentFilter = "ALL";
   let unlockedChildIds = {};
+
   let pinBuffer = "";
   let pinError = false;
   let childPinBuffer = "";
@@ -20,21 +36,14 @@
   let aiBusyLesson = false;
   let aiBusyDaily = false;
   let aiBusyPersonalityId = null;
+  let aiBusyRebuttalKey = null;
   let aiStatusNote = "";
-  let editingProfileId = null; // null = list view, "NEW" = create form, "<id>" = edit form
+  let editingProfileId = null; // null | "NEW" | "<childId>"
   let draftProfile = null;
   let editingRewardId = null;
   let draftRewardIcon = "🎁";
   let editingOpenQLessonId = null;
   let lastRenderedDateStr = "";
-
-  // Sub-tabs phân loại theo đề mục trong Góc Phụ Huynh (tránh kéo dài cả trang)
-  let parentSubTabs = {
-    overview: "progress", // "progress" | "openq" | "bank"
-    kids: "profiles",     // "profiles" | "rewards" | "durations"
-    advisor: "ask",       // "ask" | "saved"
-    account: "parent"     // "parent" | "ai" | "backup"
-  };
 
   function getTodayStr() {
     const d = new Date();
@@ -70,7 +79,11 @@
     return "********" + clean.slice(-4);
   }
 
-  function defaultProfileState() {
+  function defaultProfileState(fallbackRewards) {
+    const baseRw =
+      Array.isArray(fallbackRewards) && fallbackRewards.length > 0
+        ? fallbackRewards.map((r) => ({ ...r }))
+        : AppData.rewards.map((r) => ({ ...r }));
     return {
       scores: { curiosity: 0, empathy: 0, kindness: 0 },
       spentPoints: 0,
@@ -86,11 +99,16 @@
       openAnswers: {},
       parentRatings: {},
       customOpenQuestions: {},
+      quizRebuttals: {},
+      rebuttalStars: 0,
+      customRewards: baseRw,
       redeemedRewards: [],
       moneySeriesAdded: false,
       checkinDismissedForCycle: false,
       checkinFeedbackHistory: [],
       savedFutureTopics: [],
+      lastTopicInput: DEFAULT_TOPIC_HINT,
+      lastEvaluation: null,
       aiLessons: [],
       adaptiveSetting: "normal",
       lastCompletedDate: null,
@@ -99,8 +117,8 @@
     };
   }
 
-  function ensureProfileShape(p) {
-    const def = defaultProfileState();
+  function ensureProfileShape(p, fallbackRewards) {
+    const def = defaultProfileState(fallbackRewards);
     return {
       ...def,
       ...p,
@@ -111,10 +129,18 @@
       openAnswers: p.openAnswers || {},
       parentRatings: p.parentRatings || {},
       customOpenQuestions: p.customOpenQuestions || {},
+      quizRebuttals: p.quizRebuttals || {},
+      rebuttalStars: p.rebuttalStars || 0,
+      customRewards:
+        Array.isArray(p.customRewards) && p.customRewards.length > 0
+          ? p.customRewards
+          : def.customRewards,
       completedLessons: p.completedLessons || [],
       redeemedRewards: p.redeemedRewards || [],
       checkinFeedbackHistory: p.checkinFeedbackHistory || [],
       savedFutureTopics: p.savedFutureTopics || [],
+      lastTopicInput: p.lastTopicInput !== undefined ? p.lastTopicInput : DEFAULT_TOPIC_HINT,
+      lastEvaluation: p.lastEvaluation || null,
       aiLessons: p.aiLessons || []
     };
   }
@@ -140,11 +166,7 @@
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.profiles)) {
           parsed.byProfile = parsed.byProfile || {};
-          Object.keys(parsed.byProfile).forEach((k) => {
-            parsed.byProfile[k] = ensureProfileShape(parsed.byProfile[k]);
-          });
 
-          // Nâng cấp tự động dữ liệu cũ sang mô hình Đa Phụ Huynh (giữ nguyên toàn bộ tài khoản & mật khẩu cũ)
           if (!Array.isArray(parsed.parents) || parsed.parents.length === 0) {
             const defParent = createDefaultParent(parsed.parentPin, parsed.customRewards);
             parsed.parents = [defParent];
@@ -172,16 +194,18 @@
             if (!pr.motivation) pr.motivation = "detective_challenge";
             if (!pr.familyRole) pr.familyRole = "oldest";
             if (pr.recentChallenge === undefined) pr.recentChallenge = "";
+
+            const owner = parsed.parents.find((pa) => pa.id === pr.ownerParentId) || parsed.parents[0];
+            parsed.byProfile[pr.id] = ensureProfileShape(
+              parsed.byProfile[pr.id] || {},
+              owner ? owner.customRewards : AppData.rewards
+            );
           });
 
-          parsed.dayTypeMode = parsed.dayTypeMode || "auto";
           parsed.geminiApiKey = parsed.geminiApiKey || "";
           parsed.geminiModel = parsed.geminiModel || "gemini-4-hydrogen";
           parsed.detectedModels = Array.isArray(parsed.detectedModels) ? parsed.detectedModels : [];
           parsed.sharedLessonBank = Array.isArray(parsed.sharedLessonBank) ? parsed.sharedLessonBank : [];
-          if (!["overview", "kids", "advisor", "account"].includes(parsed.parentTab)) {
-            parsed.parentTab = parsed.parentTab === "profiles" ? "kids" : "overview";
-          }
           return parsed;
         }
       }
@@ -194,22 +218,18 @@
     }));
     const byProfile = {};
     initialProfiles.forEach((p) => {
-      byProfile[p.id] = defaultProfileState();
+      byProfile[p.id] = defaultProfileState(AppData.rewards);
     });
 
     return {
       mode: "child",
       childTab: "today",
-      parentTab: "overview",
       activeParentId: defParent.id,
       activeProfileId: initialProfiles[0].id,
-      dayTypeMode: "auto",
       geminiApiKey: "",
       geminiModel: "gemini-4-hydrogen",
       detectedModels: [],
       sharedLessonBank: [],
-      lastTopicInput: "Đồng tiền: cách sử dụng, lý do dùng tiền, cách quản lý tiền, lợi ích và nguy cơ của bé khi dùng tiền",
-      lastEvaluation: null,
       parents: [defParent],
       profiles: initialProfiles,
       byProfile
@@ -233,6 +253,11 @@
     return state.parents.find((p) => p.id === loginTargetParentId) || getActiveParent();
   }
 
+  function getParentNameById(parentId) {
+    const found = state.parents.find((pa) => pa.id === parentId);
+    return found ? found.name : "Phụ Huynh";
+  }
+
   function getParentChildrenRaw(parentId) {
     const pid = parentId || getActiveParent().id;
     return state.profiles.filter((c) => (c.ownerParentId || state.parents[0].id) === pid);
@@ -242,14 +267,17 @@
     return getParentChildrenRaw(parentId).map((p) => Advisor.enrichProfile(p));
   }
 
+  function getChildByIdEnriched(childId) {
+    if (!childId) return null;
+    const raw = state.profiles.find((c) => c.id === childId);
+    return raw ? Advisor.enrichProfile(raw) : null;
+  }
+
   function getProfile() {
-    const owned = getParentChildrenRaw();
-    if (!owned.length) return null;
-    const raw = owned.find((p) => p.id === state.activeProfileId) || owned[0];
-    if (state.activeProfileId !== raw.id) {
-      state.activeProfileId = raw.id;
+    if (state.mode === "parent") {
+      return getChildByIdEnriched(selectedParentChildId);
     }
-    return Advisor.enrichProfile(raw);
+    return getChildByIdEnriched(loggedInChildId);
   }
 
   function getPState(profileId) {
@@ -262,16 +290,10 @@
     return state.byProfile[id];
   }
 
-  function getEffectiveDayType() {
-    if (state.dayTypeMode === "weekday") return "weekday";
-    if (state.dayTypeMode === "weekend") return "weekend";
-    return getLiveDateTimeInfo().autoDayType;
-  }
-
-  function getActiveRewards() {
-    const parent = getActiveParent();
-    if (parent && Array.isArray(parent.customRewards) && parent.customRewards.length > 0) {
-      return parent.customRewards;
+  function getActiveRewards(profileId) {
+    const pState = getPState(profileId);
+    if (pState && Array.isArray(pState.customRewards) && pState.customRewards.length > 0) {
+      return pState.customRewards;
     }
     return AppData.rewards;
   }
@@ -317,10 +339,10 @@
     });
   }
 
-  function getCurrentLesson() {
-    const profile = getProfile();
+  function getCurrentLesson(profileObj, pStateObj) {
+    const profile = profileObj || getProfile();
     if (!profile) return null;
-    const pState = getPState(profile.id);
+    const pState = pStateObj || getPState(profile.id);
     const lessons = getAvailableLessons(profile, pState);
     if (!lessons.length) return null;
     const found = lessons.find((l) => l.id === pState.currentLessonId);
@@ -340,8 +362,9 @@
     return Math.max(0, s.curiosity + s.empathy + s.kindness - (pState.spentPoints || 0));
   }
 
-  function isChildLocked(profile) {
-    return Boolean(profile && profile.pin && /^\d{4}$/.test(profile.pin) && !unlockedChildIds[profile.id]);
+  function getPendingRebuttalsCount(pState) {
+    const map = (pState && pState.quizRebuttals) || {};
+    return Object.values(map).filter((r) => r && r.childDecision === "disagree" && r.parentDecision === "pending").length;
   }
 
   function showToast(msg) {
@@ -360,18 +383,7 @@
       .replace(/"/g, "&quot;");
   }
 
-  // ==================== HEADER & NAV ====================
-  function getParentNameById(parentId) {
-    const found = state.parents.find((pa) => pa.id === parentId);
-    return found ? found.name : "Phụ Huynh";
-  }
-
-  function getChildByIdEnriched(childId) {
-    if (!childId) return null;
-    const raw = state.profiles.find((c) => c.id === childId);
-    return raw ? Advisor.enrichProfile(raw) : null;
-  }
-
+  // ==================== HEADER & BOTTOM NAV (CLEAN & UNCLUTTERED) ====================
   function renderHeader() {
     const btnChild = document.getElementById("btnModeChild");
     const btnParent = document.getElementById("btnModeParent");
@@ -380,61 +392,53 @@
     btnParent.innerHTML = `${parentUnlocked ? "🔓" : "🔒"} Phụ Huynh<span class="badge-dot hidden" id="parentAlertDot"></span>`;
 
     const activeParent = getActiveParent();
-    const profile = state.mode === "child" ? getChildByIdEnriched(loggedInChildId) : getProfile();
-    const pState = profile ? getPState(profile.id) : defaultProfileState();
-    const isDue = profile ? Advisor.buildCheckinSummary(pState, profile).isDue : false;
-    document.getElementById("parentAlertDot").classList.toggle("hidden", !isDue);
-
-    if (state.mode === "child") {
-      document.getElementById("headerSubtitle").textContent = profile
-        ? `${profile.name} • ${profile.band.label}`
-        : "Chọn tên bé để đăng nhập vào học";
-    } else {
-      document.getElementById("headerSubtitle").textContent = profile
-        ? `${activeParent.name} • ${profile.band.label}`
-        : `${activeParent.name} • Chưa tạo hồ sơ bé`;
-    }
-
-    const pillsWrap = document.getElementById("profilePills");
-    if (state.mode === "child") {
-      if (profile) {
-        pillsWrap.innerHTML = `
-          <div class="child-session-bar">
-            <span class="tag tag-blue" style="font-size:12px;">${escapeHtml(profile.displayName)}</span>
-            <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.logoutChildAccount()">🔄 Đổi bé / Đăng xuất</button>
-          </div>
-        `;
-      } else {
-        pillsWrap.innerHTML = `<span class="muted" style="font-size:12px;">👋 Chọn tài khoản bé bên dưới để đăng nhập vào học</span>`;
-      }
-    } else {
-      const children = getEnrichedProfiles();
-      if (children.length) {
-        pillsWrap.innerHTML = children
-          .map(
-            (p) =>
-              `<button class="profile-pill ${profile && p.id === profile.id ? "active" : ""}" onclick="App.selectProfile('${p.id}')">${escapeHtml(p.displayName)}</button>`
-          )
-          .join("");
-      } else {
-        pillsWrap.innerHTML = `<span class="muted" style="font-size:12px;">👤 ${escapeHtml(activeParent.name)} chưa có hồ sơ bé</span>`;
-      }
-    }
+    const ownedChildren = getEnrichedProfiles(activeParent.id);
+    const hasAlert = ownedChildren.some((c) => {
+      const ps = getPState(c.id);
+      return getPendingRebuttalsCount(ps) > 0 || Advisor.buildCheckinSummary(ps, c).isDue;
+    });
+    document.getElementById("parentAlertDot").classList.toggle("hidden", !hasAlert);
 
     const dt = getLiveDateTimeInfo();
     const clockEl = document.getElementById("liveDateTime");
     if (clockEl) clockEl.textContent = dt.fullLabel;
 
-    const effDayType = getEffectiveDayType();
-    const isAuto = !state.dayTypeMode || state.dayTypeMode === "auto";
-    const dayBtn = document.getElementById("btnDayType");
-    const wTime = profile ? profile.weekdayTime : "15–20 phút";
-    const weTime = profile ? profile.weekendTime : "25–35 phút";
-    if (effDayType === "weekday") {
-      dayBtn.textContent = `${isAuto ? "📅 Tự động • Ngày thường" : "📅 Ngày thường"} (${wTime})`;
+    const badgeEl = document.getElementById("dayTypeBadge");
+    const stripEl = document.getElementById("profileStrip");
+    const pillsWrap = document.getElementById("profilePills");
+
+    if (state.mode === "parent") {
+      // Góc Phụ Huynh siêu gọn: KHÔNG hiện nút Tự động/Cuối tuần, KHÔNG hiện thanh tên bé (tuổi)
+      document.getElementById("headerSubtitle").textContent = parentUnlocked
+        ? `Phụ huynh: ${activeParent.name}`
+        : "Khu vực dành cho Phụ Huynh";
+      if (badgeEl) badgeEl.classList.add("hidden");
+      if (stripEl) stripEl.classList.add("hidden");
     } else {
-      dayBtn.textContent = `${isAuto ? "🌞 Tự động • Cuối tuần" : "🌞 Nghỉ lễ / Cuối tuần"} (${weTime})`;
+      const loggedProfile = getChildByIdEnriched(loggedInChildId);
+      if (loggedProfile) {
+        document.getElementById("headerSubtitle").textContent = `${loggedProfile.name} • ${loggedProfile.band.label}`;
+        if (badgeEl) {
+          const recTime = dt.isWeekend ? loggedProfile.weekendTime : loggedProfile.weekdayTime;
+          badgeEl.textContent = `${dt.isWeekend ? "🌞 Cuối tuần" : "📅 Ngày thường"} • ${recTime}`;
+          badgeEl.classList.remove("hidden");
+        }
+        if (stripEl) stripEl.classList.remove("hidden");
+        if (pillsWrap) {
+          pillsWrap.innerHTML = `
+            <div class="child-session-bar">
+              <span class="tag tag-blue" style="font-size:12px;">${escapeHtml(loggedProfile.displayName)}</span>
+              <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.logoutChildAccount()">🔄 Đổi bé / Đăng xuất</button>
+            </div>
+          `;
+        }
+      } else {
+        document.getElementById("headerSubtitle").textContent = "Chọn tên bé để đăng nhập vào học";
+        if (badgeEl) badgeEl.classList.add("hidden");
+        if (stripEl) stripEl.classList.add("hidden");
+      }
     }
+
     lastRenderedDateStr = getTodayStr();
   }
 
@@ -444,7 +448,7 @@
       if (!loggedInChildId) {
         nav.innerHTML = `
           <button class="nav-item active" onclick="App.setMode('parent')">
-            <span class="nav-icon">🔒</span><span>Phụ Huynh tạo / quản lý tài khoản bé</span>
+            <span class="nav-icon">🔒</span><span>Phụ Huynh đăng nhập &amp; quản lý bé</span>
           </button>
         `;
       } else {
@@ -466,19 +470,31 @@
           <span class="nav-icon">←</span><span>Quay lại Góc Bé</span>
         </button>
       `;
-    } else {
+    } else if (!selectedParentChildId) {
+      // Tầng 1 Phụ Huynh: Chỉ 2 tab cực gọn (Danh Sách Bé | Cài Đặt)
       nav.innerHTML = `
-        <button class="nav-item ${state.parentTab === "overview" ? "active" : ""}" onclick="App.setParentTab('overview')">
-          <span class="nav-icon">📊</span><span>Tổng Quan</span>
+        <button class="nav-item ${parentTopTab === "children" ? "active" : ""}" onclick="App.setParentTopTab('children')">
+          <span class="nav-icon">👶</span><span>Danh Sách Bé</span>
         </button>
-        <button class="nav-item ${state.parentTab === "kids" ? "active" : ""}" onclick="App.setParentTab('kids')">
-          <span class="nav-icon">👶</span><span>Con &amp; Quà</span>
+        <button class="nav-item ${parentTopTab === "settings" ? "active" : ""}" onclick="App.setParentTopTab('settings')">
+          <span class="nav-icon">⚙️</span><span>Cài Đặt</span>
         </button>
-        <button class="nav-item ${state.parentTab === "advisor" ? "active" : ""}" onclick="App.setParentTab('advisor')">
+      `;
+    } else {
+      // Tầng 2 Phụ Huynh (Đã chọn 1 bé): 4 tab đi theo RIÊNG BÉ ĐÓ
+      const pendingReb = getPendingRebuttalsCount(getPState(selectedParentChildId));
+      nav.innerHTML = `
+        <button class="nav-item ${parentChildTab === "progress" ? "active" : ""}" onclick="App.setParentChildTab('progress')">
+          <span class="nav-icon">📊</span><span>${pendingReb > 0 ? `Tiến Độ (${pendingReb})` : "Tiến Độ"}</span>
+        </button>
+        <button class="nav-item ${parentChildTab === "rewards" ? "active" : ""}" onclick="App.setParentChildTab('rewards')">
+          <span class="nav-icon">🎁</span><span>Quà Tặng</span>
+        </button>
+        <button class="nav-item ${parentChildTab === "advisor" ? "active" : ""}" onclick="App.setParentChildTab('advisor')">
           <span class="nav-icon">🧭</span><span>Cố Vấn</span>
         </button>
-        <button class="nav-item ${state.parentTab === "account" ? "active" : ""}" onclick="App.setParentTab('account')">
-          <span class="nav-icon">⚙️</span><span>Tài Khoản</span>
+        <button class="nav-item ${parentChildTab === "profile" ? "active" : ""}" onclick="App.setParentChildTab('profile')">
+          <span class="nav-icon">🧠</span><span>Hồ Sơ</span>
         </button>
       `;
     }
@@ -494,7 +510,7 @@
             <button class="btn btn-outline btn-sm" onclick="App.setParentAuthView('login')">← Đăng nhập</button>
           </div>
           <h2>Tạo Tài khoản Quản lý Riêng</h2>
-          <p class="muted">Mỗi phụ huynh quản lý danh sách con, tiến độ và phần quà riêng biệt. Số CCCD dùng để lấy lại mật khẩu nếu lỡ quên.</p>
+          <p class="muted">Mỗi phụ huynh quản lý danh sách con, quà tặng và cố vấn riêng biệt. Số CCCD dùng để lấy lại mật khẩu nếu quên.</p>
 
           <label class="form-label">1. Họ tên / Tên gọi Phụ Huynh</label>
           <input type="text" id="regParentName" placeholder="Ví dụ: Bố Minh, Mẹ Lan..." />
@@ -523,7 +539,7 @@
             <button class="btn btn-outline btn-sm" onclick="App.setParentAuthView('login')">← Quay lại</button>
           </div>
           <h2>Đặt lại Mật khẩu Phụ Huynh</h2>
-          <p class="muted">Chọn đúng tài khoản phụ huynh và nhập chính xác số <strong>CCCD (12 chữ số)</strong> đã đăng ký để tạo mật khẩu mới.</p>
+          <p class="muted">Chọn đúng tài khoản và nhập chính xác <strong>12 chữ số CCCD</strong> đã đăng ký để tạo mật khẩu mới.</p>
 
           <label class="form-label">1. Chọn tài khoản Phụ Huynh</label>
           <select id="forgotParentSelect" onchange="App.selectLoginTargetParent(this.value)">
@@ -536,7 +552,7 @@
           </select>
           ${
             isDefaultCccd
-              ? `<div class="quiz-feedback try" style="margin-top:-2px; margin-bottom:10px;">ℹ️ Tài khoản mặc định chưa cập nhật CCCD thật nên đang dùng mã tạm <strong>000000000000</strong> (12 số 0). Sau khi vào, bạn nhớ đổi sang CCCD thật trong mục <strong>⚙️ Tài Khoản</strong>.</div>`
+              ? `<div class="quiz-feedback try" style="margin-top:-2px; margin-bottom:10px;">ℹ️ Tài khoản mặc định chưa cập nhật CCCD thật nên đang dùng mã tạm <strong>000000000000</strong> (12 số 0).</div>`
               : ""
           }
 
@@ -554,7 +570,6 @@
       `;
     }
 
-    // Default: Login screen with Parent Account Picker + PIN keypad
     const target = getLoginTargetParent();
     const isDefaultPin = target.id === "parent_default" && target.pin === DEFAULT_PIN;
     const dots = [0, 1, 2, 3]
@@ -563,14 +578,13 @@
 
     return `
       <div class="card pin-card">
-        <div style="font-size:36px;">🔐</div>
+        <div style="font-size:34px;">🔐</div>
         <span class="tag tag-violet">Cổng Phụ Huynh</span>
-        <h2 style="margin-top:8px;">Đăng nhập Tài khoản Phụ Huynh</h2>
+        <h2 style="margin-top:6px;">Đăng nhập Tài khoản Phụ Huynh</h2>
 
         ${
           state.parents.length > 1
-            ? `<div style="max-width:290px; margin:8px auto 0; text-align:left;">
-                <label class="form-label" style="margin-top:4px;">Chọn tài khoản Phụ Huynh:</label>
+            ? `<div style="max-width:290px; margin:6px auto 0; text-align:left;">
                 <select onchange="App.selectLoginTargetParent(this.value)" style="margin-bottom:6px;">
                   ${state.parents
                     .map(
@@ -588,8 +602,8 @@
             pinError
               ? "<strong style='color:var(--rose);'>Mã PIN chưa đúng, vui lòng thử lại!</strong>"
               : isDefaultPin
-              ? "Mã PIN mặc định ban đầu là <strong>1234</strong>. Bạn có thể đổi sang mã riêng và cập nhật CCCD trong mục Tài Khoản."
-              : "Nhập mật khẩu 4 chữ số của bạn để quản lý các bé."
+              ? "Mã PIN mặc định là <strong>1234</strong>. Bạn có thể đổi PIN và cập nhật CCCD trong mục Cài Đặt."
+              : "Nhập mật khẩu 4 chữ số để vào danh sách các bé của bạn."
           }
         </p>
 
@@ -616,7 +630,14 @@
   function renderChildChooserScreen() {
     const allChildren = state.profiles.map((c) => Advisor.enrichProfile(c));
     if (!allChildren.length) {
-      return renderNoChildState();
+      return `
+        <div class="card" style="text-align:center; padding:24px 16px;">
+          <div style="font-size:42px;">🪐</div>
+          <h2>Chưa có tài khoản bé nào</h2>
+          <p class="muted">Bố/Mẹ hãy vào <strong>🔒 Phụ Huynh</strong> để tạo hồ sơ cho bé nhé!</p>
+          <button class="btn btn-primary" onclick="App.setMode('parent')">🔒 Vào Góc Phụ Huynh</button>
+        </div>
+      `;
     }
 
     const hasMultipleParents = state.parents.length > 1;
@@ -631,7 +652,7 @@
           <div style="font-size:38px;">👋</div>
           <span class="tag tag-blue">Cổng Đăng nhập của Các Bé</span>
           <h2 style="margin-top:8px;">Chọn tên của con để vào học</h2>
-          <p class="muted">Mỗi tài khoản bé được tạo riêng bởi Bố/Mẹ. Hãy chạm vào tên của con để đăng nhập!</p>
+          <p class="muted">Mỗi bé có tài khoản và bài học riêng do Bố/Mẹ tạo. Chạm vào tên của con nhé!</p>
         </div>
 
         ${
@@ -693,7 +714,7 @@
         <div style="display:flex; justify-content:flex-start; margin-bottom:4px;">
           <button class="btn btn-outline btn-sm" onclick="App.cancelChildLogin()">← Chọn bé khác</button>
         </div>
-        <div style="font-size:38px;">${escapeHtml(profile.avatar || "🧒")}</div>
+        <div style="font-size:36px;">${escapeHtml(profile.avatar || "🧒")}</div>
         <span class="tag tag-blue">🔐 ${escapeHtml(profile.name)} • Phụ huynh: ${escapeHtml(parentName)}</span>
         <h2 style="margin-top:6px;">Nhập mật khẩu 4 số để vào học</h2>
         <p class="muted">
@@ -701,7 +722,7 @@
             childPinError
               ? "<strong style='color:var(--rose);'>Mật khẩu chưa đúng rồi, thử lại nhé!</strong>"
               : isStarterPin
-              ? `Mật khẩu khởi đầu của ${escapeHtml(profile.name)} là <strong>${escapeHtml(profile.pin)}</strong>. Bố/Mẹ có thể đổi lại trong Góc Phụ Huynh.`
+              ? `Mật khẩu khởi đầu của ${escapeHtml(profile.name)} là <strong>${escapeHtml(profile.pin)}</strong>.`
               : "Nhập đúng 4 chữ số mật khẩu của con để mở bài học hôm nay."
           }
         </p>
@@ -718,21 +739,8 @@
         </div>
 
         <p class="muted" style="font-size:12px; margin-top:12px;">
-          Quên mật khẩu? Bố/Mẹ vào <strong>🔒 Phụ Huynh → 👶 Con &amp; Quà</strong> để xem hoặc đổi lại.
+          Quên mật khẩu? Bố/Mẹ vào <strong>🔒 Phụ Huynh</strong> chọn tên con → <strong>🧠 Hồ Sơ</strong> để xem hoặc đổi lại.
         </p>
-      </div>
-    `;
-  }
-
-  function renderNoChildState() {
-    const parent = getActiveParent();
-    return `
-      <div class="card" style="text-align:center; padding:24px 16px;">
-        <div style="font-size:42px;">👨‍👩‍👧‍👦</div>
-        <span class="tag tag-blue">Tài khoản: ${escapeHtml(parent.name)}</span>
-        <h2 style="margin-top:10px;">Chưa có hồ sơ bé nào</h2>
-        <p class="muted">Bố/Mẹ hãy vào <strong>🔒 Phụ Huynh → 👶 Con &amp; Quà</strong> để lập hồ sơ cho bé đầu tiên nhé!</p>
-        <button class="btn btn-primary" onclick="App.setMode('parent')">🔒 Vào Góc Phụ Huynh tạo hồ sơ bé</button>
       </div>
     `;
   }
@@ -768,6 +776,11 @@
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:13px; font-weight:800;">🏆 ${totalPts}đ</span>
             ${
+              (pState.rebuttalStars || 0) > 0
+                ? `<span style="font-size:12px; font-weight:800; background:rgba(255,255,255,0.22); padding:2px 8px; border-radius:999px;">⭐ ${pState.rebuttalStars} sao</span>`
+                : ""
+            }
+            ${
               hasPin
                 ? `<button type="button" onclick="App.lockChildAccount()" style="border:none; background:rgba(255,255,255,0.22); color:#fff; border-radius:999px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer;">🔒 Khóa</button>`
                 : ""
@@ -785,13 +798,13 @@
 
   function renderChildToday() {
     const profile = getProfile();
-    if (!profile) return renderNoChildState();
+    if (!profile) return renderChildChooserScreen();
     if (!profile.screenAllowed) return renderBabyView(profile);
 
-    const pState = getPState();
+    const pState = getPState(profile.id);
     const totalPts = getTotalPoints(pState);
     const lessons = getAvailableLessons(profile, pState);
-    const lesson = getCurrentLesson();
+    const lesson = getCurrentLesson(profile, pState);
     if (!lesson) return `<div class="card"><p>Chưa có bài học cho hồ sơ này.</p></div>`;
 
     const lockedToday = isDailyLocked(pState) && !pState.completedLessons.includes(lesson.id);
@@ -811,13 +824,13 @@
           <div class="btn-row">
             <button class="btn btn-outline" onclick="App.reviewLesson('${doneLesson.id}')">📖 Xem lại bài vừa học</button>
           </div>
-          <p class="muted" style="font-size:12px; margin-top:10px;">(Bố/Mẹ có thể nhập mã PIN vào <strong>Phụ Huynh</strong> để làm lại hoặc mở khóa sớm.)</p>
         </div>
       `;
     }
 
     const step = Math.min(Math.max(pState.currentStep || 0, 0), 4);
-    const recommendedTime = getEffectiveDayType() === "weekday" ? profile.weekdayTime : profile.weekendTime;
+    const dt = getLiveDateTimeInfo();
+    const recommendedTime = dt.isWeekend ? profile.weekendTime : profile.weekdayTime;
     const isCompleted = pState.completedLessons.includes(lesson.id);
     const isQuizSubmitted = !!pState.quizSubmitted[lesson.id];
 
@@ -902,6 +915,63 @@
                       </div>`
                     : ""
                 }
+                ${
+                  isQuizSubmitted && chosenIdx !== undefined && !qObj.options[chosenIdx].best
+                    ? (() => {
+                        const reb = (pState.quizRebuttals || {})[ansKey];
+                        const isBusy = aiBusyRebuttalKey === ansKey;
+                        return `
+                          <div class="rebuttal-box">
+                            <div style="font-weight:800; font-size:13px; color:#1d4ed8; margin-bottom:6px;">
+                              🗣️ Góc Phản biện: Con có muốn bảo vệ suy nghĩ của mình không?
+                            </div>
+                            ${
+                              !reb || (!reb.aiExplanation && !isBusy)
+                                ? `<textarea id="rebuttalInput_${ansKey}" rows="2" placeholder="Con thấy đáp án mình chọn vẫn có lý ở điểm nào? Viết lý lẽ của con vào đây nhé..." style="margin-bottom:8px;">${escapeHtml(reb ? reb.text : "")}</textarea>
+                                   <button class="btn btn-primary btn-sm" onclick="App.analyzeQuizRebuttal('${lesson.id}', ${qIdx})">
+                                     🧠 Phân tích câu phản biện
+                                   </button>`
+                                : isBusy
+                                ? `<div class="rebuttal-ai-reply"><span class="spinner-inline" style="border-color:rgba(37,99,235,0.25); border-top-color:var(--primary);"></span> Đang lắng nghe và phân tích lý lẽ của con bằng AI...</div>`
+                                : `
+                                  <div style="font-size:12.5px; color:var(--text-main); margin-bottom:6px;">
+                                    <strong>Lý lẽ của con:</strong> "${escapeHtml(reb.text)}"
+                                  </div>
+                                  <div class="rebuttal-ai-reply">
+                                    <strong>🤖 Phân tích phản biện${reb.isAi ? "" : " (Offline)"}:</strong><br/>
+                                    ${escapeHtml(reb.aiExplanation)}
+                                  </div>
+                                  ${
+                                    !reb.childDecision
+                                      ? `<div style="font-size:12.5px; font-weight:700; margin-top:10px; margin-bottom:6px;">Sau khi nghe giải thích, con thấy sao?</div>
+                                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                           <button class="btn btn-emerald btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'agree')">✅ Đồng ý với lời giải thích</button>
+                                           <button class="btn btn-amber btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'disagree')">🤔 Không đồng ý</button>
+                                         </div>`
+                                      : reb.childDecision === "agree"
+                                      ? `<div class="rebuttal-approved">🌟 Tuyệt vời! Con đã lắng nghe lý lẽ và điều chỉnh suy nghĩ rất chín chắn!</div>`
+                                      : reb.parentDecision === "approved"
+                                      ? `<div class="rebuttal-approved">
+                                           ⭐ Bố/Mẹ đã ĐỒNG Ý với phản biện của con! Con nhận được <strong>+${reb.points || 15} điểm &amp; 1 ⭐ Sao thưởng phản biện</strong>!
+                                           ${reb.parentNote ? `<div style="font-weight:400; margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
+                                         </div>`
+                                      : reb.parentDecision === "rejected"
+                                      ? `<div class="rebuttal-ai-reply">
+                                           📘 Bố/Mẹ đã trao đổi cùng con và chọn giữ nguyên đáp án của bài học. Khen con đã rất dũng cảm tranh luận văn minh!
+                                           ${reb.parentNote ? `<div style="margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
+                                         </div>`
+                                      : `<div class="rebuttal-parent-call">
+                                           💬 <strong>Con hãy đem câu hỏi này ra nói chuyện trực tiếp với Bố/Mẹ nhé!</strong><br/>
+                                           Hãy trình bày rõ lý lẽ của con — nếu Bố/Mẹ thấy thuyết phục và bấm <strong>Đồng ý</strong> trong Góc Phụ Huynh, con sẽ nhận được <strong>⭐ Sao thưởng (+${reb.points || 15} điểm)</strong> cho câu hỏi này!
+                                         </div>`
+                                  }
+                                `
+                            }
+                          </div>
+                        `;
+                      })()
+                    : ""
+                }
               </div>
             `;
           })
@@ -959,17 +1029,17 @@
 
   function renderChildRoadmap() {
     const profile = getProfile();
-    if (!profile) return renderNoChildState();
+    if (!profile) return renderChildChooserScreen();
     if (!profile.screenAllowed) return renderBabyView(profile);
 
-    const pState = getPState();
+    const pState = getPState(profile.id);
     const lessons = getAvailableLessons(profile, pState);
-    const currentLesson = getCurrentLesson();
+    const currentLesson = getCurrentLesson(profile, pState);
     const lockedToday = isDailyLocked(pState);
 
     return `
       <div class="card">
-        <span class="tag tag-blue">🗺️ Lộ trình của ${escapeHtml(profile.displayName)}</span>
+        <span class="tag tag-blue">🗺️ Lộ trình của ${escapeHtml(profile.name)}</span>
         <h2>Chương trình ${escapeHtml(profile.band.label)} (${lessons.length} bài)</h2>
         <p class="muted">Đã hoàn thành ${pState.completedLessons.length} bài • Tự động ưu tiên theo độ tuổi &amp; đặc tính của bé.</p>
         ${lessons
@@ -999,18 +1069,18 @@
 
   function renderChildRewards() {
     const profile = getProfile();
-    if (!profile) return renderNoChildState();
-    const pState = getPState();
+    if (!profile) return renderChildChooserScreen();
+    const pState = getPState(profile.id);
     const totalPts = getTotalPoints(pState);
     return `
       <div class="card card-hero">
-        <span class="tag" style="background:rgba(255,255,255,0.22); color:#fff;">🎁 Quỹ Điểm Gia Đình</span>
+        <span class="tag" style="background:rgba(255,255,255,0.22); color:#fff;">🎁 Quỹ Điểm của ${escapeHtml(profile.name)}</span>
         <h2 style="font-size:24px; margin:6px 0;">${totalPts} Điểm Khả Dụng</h2>
-        <p class="muted">Điểm tích lũy dùng để đổi những trải nghiệm ý nghĩa cùng Bố Mẹ (không đổi tiền mặt).</p>
+        <p class="muted">Điểm tích lũy dùng để đổi những phần thưởng Bố/Mẹ dành riêng cho con.</p>
       </div>
       <div class="card">
-        <h3>Chọn phần thưởng trải nghiệm</h3>
-        ${getActiveRewards()
+        <h3>Chọn phần thưởng của con</h3>
+        ${getActiveRewards(profile.id)
           .map((rw) => {
             const canBuy = totalPts >= rw.cost;
             return `
@@ -1032,7 +1102,7 @@
       </div>
       ${
         pState.redeemedRewards.length
-          ? `<div class="card"><h3>📜 Quà đã đổi gần đây</h3>${pState.redeemedRewards
+          ? `<div class="card"><h3>📜 Quà con đã đổi</h3>${pState.redeemedRewards
               .map((r) => `<p class="muted">• ${escapeHtml(r.title)} (${escapeHtml(r.date)})</p>`)
               .join("")}</div>`
           : ""
@@ -1040,59 +1110,331 @@
     `;
   }
 
-  // ==================== PARENT VIEWS (CATEGORIZED BY TOPIC / SUB-TABS) ====================
+  // ==================== PARENT LEVEL 1: DANH SÁCH BÉ & CÀI ĐẶT PHỤ HUYNH ====================
   function renderParentMiniBar() {
     const parent = getActiveParent();
-    const childCount = getParentChildrenRaw().length;
     return `
       <div class="parent-mini-bar">
         <div>
           <strong>👤 ${escapeHtml(parent.name)}</strong>
-          <span class="muted" style="font-size:12px;"> • ${childCount} bé</span>
+          <span class="muted" style="font-size:12px;"> • ${getParentChildrenRaw(parent.id).length} bé</span>
         </div>
         <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.lockParentMode()">🔒 Khóa PIN</button>
       </div>
     `;
   }
 
-  function renderSubTabs(tabKey, items) {
-    const active = parentSubTabs[tabKey];
+  function renderSubTabs(groupKey, items) {
+    const active = parentSubTabs[groupKey];
     return `
       <div class="sub-tabs">
         ${items
           .map(
             (it) =>
-              `<button class="sub-tab ${active === it.id ? "active" : ""}" onclick="App.setParentSubTab('${tabKey}', '${it.id}')">${it.label}</button>`
+              `<button class="sub-tab ${active === it.id ? "active" : ""}" onclick="App.setParentSubTab('${groupKey}', '${it.id}')">${it.label}</button>`
           )
           .join("")}
       </div>
     `;
   }
 
-  // ---- TAB 1: TỔNG QUAN (Tiến độ | Câu hỏi mở | Kho Bài AI) ----
-  function renderParentOverview() {
-    const profile = getProfile();
-    const sub = parentSubTabs.overview || "progress";
-    const subBar = renderSubTabs("overview", [
-      { id: "progress", label: "📈 Tiến độ" },
-      { id: "openq", label: "💬 Câu hỏi mở" },
-      { id: "bank", label: "📚 Kho Bài Chung" }
+  function renderParentChildrenDirectory() {
+    const parent = getActiveParent();
+    const children = getEnrichedProfiles(parent.id);
+
+    return `
+      ${renderParentMiniBar()}
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <div>
+            <span class="tag tag-blue">👶 Danh sách các bé</span>
+            <h2 style="margin-bottom:2px;">Chọn 1 bé để quản lý</h2>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="App.startCreateProfile()">➕ Thêm bé</button>
+        </div>
+        <p class="muted" style="margin-bottom:12px;">Chạm vào tên bé để mở toàn bộ Tiến độ, Phản biện, Quà tặng, Cố vấn và Hồ sơ riêng của bé đó.</p>
+
+        ${
+          children.length
+            ? children
+                .map((c) => {
+                  const ps = getPState(c.id);
+                  const pts = getTotalPoints(ps);
+                  const pendingReb = getPendingRebuttalsCount(ps);
+                  const isDue = Advisor.buildCheckinSummary(ps, c).isDue;
+                  const lessonsCount = getAvailableLessons(c, ps).length;
+                  return `
+                    <div class="parent-child-card">
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer;" onclick="App.openParentChildWorkspace('${c.id}')">
+                        <div style="display:flex; align-items:center; gap:12px;">
+                          <div class="child-login-avatar">${escapeHtml(c.avatar || "🧒")}</div>
+                          <div>
+                            <div style="font-weight:800; font-size:15.5px;">${escapeHtml(c.name)} <span style="color:var(--primary); font-weight:700;">(${escapeHtml(c.ageInfo.displayAge)})</span></div>
+                            <div class="muted" style="font-size:12px;">${escapeHtml(c.genderLabel)} • ${c.pin ? `🔐 PIN: ${escapeHtml(c.pin)}` : "🔓 Không khóa"} • ${c.screenAllowed ? `${lessonsCount} bài` : "0–2 tuổi"}</div>
+                            <div style="font-size:12px; font-weight:700; margin-top:3px; color:#334155;">
+                              ✅ ${ps.completedLessons.length} bài • 🏆 ${pts}đ ${(ps.rebuttalStars || 0) > 0 ? `• ⭐ ${ps.rebuttalStars} sao` : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+                          ${pendingReb > 0 ? `<span class="tag tag-rose" style="white-space:nowrap;">⚖️ ${pendingReb} phản biện</span>` : ""}
+                          ${isDue ? `<span class="tag tag-amber" style="white-space:nowrap;">🔔 Mốc 2 tuần</span>` : ""}
+                        </div>
+                      </div>
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:8px; border-top:1px dashed var(--border);">
+                        <button class="btn btn-primary btn-sm" style="flex:1;" onclick="App.openParentChildWorkspace('${c.id}')">👉 Vào quản lý ${escapeHtml(c.name)}</button>
+                        <button class="btn btn-outline btn-sm" onclick="App.startEditProfile('${c.id}')">✏️</button>
+                        <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteProfile('${c.id}')">🗑️</button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")
+            : `<div class="theory-box">Bạn chưa có hồ sơ bé nào. Hãy bấm nút <strong>➕ Thêm bé</strong> ở góc trên để tạo tài khoản đầu tiên nhé!</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderParentSettings() {
+    const parent = getActiveParent();
+    const sub = parentSubTabs.settings || "parent";
+    const subBar = renderSubTabs("settings", [
+      { id: "parent", label: "👤 Phụ Huynh" },
+      { id: "ai", label: "🤖 Kết nối AI" },
+      { id: "backup", label: "💾 Sao lưu" },
+      { id: "durations", label: "⏱️ Thời lượng" }
     ]);
 
-    if (!profile) {
+    if (sub === "ai") {
+      const hasKey = Boolean((state.geminiApiKey || "").trim());
+      const activeModel = state.geminiModel || "gemini-4-hydrogen";
+      const presetModels = ["gemini-4-hydrogen", "gemini-2.5-pro", "gemini-2.5-flash"];
+      const modelChoices = Array.from(new Set([activeModel, ...presetModels, ...(state.detectedModels || [])]));
       return `
         ${renderParentMiniBar()}
-        <div class="card" style="text-align:center;">
-          <h2>Bắt đầu bằng cách tạo hồ sơ bé</h2>
-          <p class="muted">Tài khoản phụ huynh của bạn hiện chưa có bé nào. Bấm nút bên dưới để tạo tài khoản riêng cho con!</p>
-          <button class="btn btn-primary" onclick="App.goCreateFirstChild()">➕ Tạo hồ sơ bé đầu tiên</button>
+        ${subBar}
+        <div class="card">
+          <div class="ai-status-box" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <span class="tag ${hasKey ? "tag-green" : "tag-amber"}">${hasKey ? "🟢 Đã kết nối AI thật" : "⚪ Chế độ Offline"}</span>
+              <span style="font-size:11.5px; font-weight:700; color:#5b21b6;">Model: ${escapeHtml(activeModel)}</span>
+            </div>
+            <p class="muted" style="font-size:12.5px; margin-bottom:8px;">
+              Dán Gemini API Key (Google AI Studio) để dùng Cố vấn AI, Phân tích phản biện, Phân tích cá tính và Soạn bài hàng ngày. Key chỉ lưu cục bộ trên trình duyệt máy này.
+            </p>
+            <input type="password" id="geminiKeyInput" value="${escapeHtml(state.geminiApiKey || "")}" placeholder="Dán Gemini API Key (AIza...)" style="margin-bottom:8px;" />
+            <select id="geminiModelSelect" onchange="App.setGeminiModel(this.value)" style="margin-bottom:8px; font-size:13px;">
+              ${modelChoices
+                .map((m) => `<option value="${escapeHtml(m)}" ${m === activeModel ? "selected" : ""}>${escapeHtml(m)}${m === "gemini-4-hydrogen" ? " (Thinking: High)" : ""}</option>`)
+                .join("")}
+            </select>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" onclick="App.saveGeminiKey()">💾 Lưu API Key</button>
+              ${
+                hasKey
+                  ? `<button class="btn btn-outline btn-sm" onclick="App.testGeminiKey()">🧪 Kiểm tra kết nối</button>
+                     <button class="btn btn-outline btn-sm" onclick="App.detectGeminiModels()">🔄 Dò model</button>
+                     <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.clearGeminiKey()">🗑️ Xóa Key</button>`
+                  : ""
+              }
+            </div>
+            ${aiStatusNote ? `<div class="muted" style="font-size:12px; margin-top:8px; word-break:break-word;">${escapeHtml(aiStatusNote)}</div>` : ""}
+          </div>
         </div>
       `;
     }
 
-    const pState = getPState();
+    if (sub === "backup") {
+      return `
+        ${renderParentMiniBar()}
+        ${subBar}
+        <div class="card">
+          <span class="tag tag-green">💾 Sao lưu &amp; Chuyển thiết bị</span>
+          <h2>Xuất &amp; Nhập Tiến trình Học (.json)</h2>
+          <p class="muted">Lưu dự phòng hoặc chuyển toàn bộ tài khoản phụ huynh, hồ sơ các bé, điểm số, quà tặng riêng và kho bài AI sang điện thoại/máy tính khác (tự lọc bỏ Gemini API Key để bảo mật).</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+            <button class="btn btn-emerald btn-sm" onclick="App.exportBackupJson()">📥 Xuất file sao lưu (.json)</button>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
+              📤 Nhập file sao lưu
+              <input type="file" accept="application/json,.json" style="display:none;" onchange="App.importBackupJson(event)" />
+            </label>
+          </div>
+        </div>
+      `;
+    }
+
+    if (sub === "durations") {
+      return `
+        ${renderParentMiniBar()}
+        ${subBar}
+        <div class="card">
+          <span class="tag tag-amber">⏱️ Bảng Thời lượng Khoa học (0 – 18 tuổi)</span>
+          <h2>Khuyến nghị Ngày thường vs Cuối tuần</h2>
+          <p class="muted">Ứng dụng tự động áp dụng đúng thời lượng theo ngày thực trong tuần (Thứ 2–6 vs Thứ 7–CN) và độ tuổi của từng bé:</p>
+          <table class="duration-table">
+            <thead>
+              <tr><th>Độ tuổi</th><th>Ngày thường</th><th>Cuối tuần</th></tr>
+            </thead>
+            <tbody>
+              ${AppData.ageBands
+                .map((b) => `<tr><td>${escapeHtml(b.label)}</td><td>${escapeHtml(b.weekdayTime)}</td><td>${escapeHtml(b.weekendTime)}</td></tr>`)
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    // Sub-tab: parent account & CCCD
+    const isDefaultCccd = parent.cccd === DEFAULT_CCCD;
+    return `
+      ${renderParentMiniBar()}
+      ${subBar}
+      <div class="card">
+        <span class="tag tag-violet">👤 Tài khoản Phụ Huynh đang đăng nhập</span>
+        <h2>${escapeHtml(parent.name)}</h2>
+        <p class="muted">Số CCCD khôi phục: <strong>${escapeHtml(maskCccd(parent.cccd))}</strong></p>
+        ${
+          isDefaultCccd
+            ? `<div class="quiz-feedback try" style="margin-bottom:10px;">⚠️ Bạn đang dùng mã CCCD tạm (12 số 0). Hãy cập nhật <strong>12 số CCCD thật</strong> để dùng khi quên mật khẩu!</div>`
+            : ""
+        }
+
+        <label class="form-label">Tên Phụ Huynh</label>
+        <input type="text" id="editParentNameInput" value="${escapeHtml(parent.name)}" placeholder="Tên Phụ Huynh" />
+
+        <label class="form-label">Số CCCD (12 chữ số — dùng khi quên mật khẩu)</label>
+        <input type="text" id="editParentCccdInput" maxlength="12" inputmode="numeric" value="${isDefaultCccd ? "" : escapeHtml(parent.cccd)}" placeholder="Nhập đủ 12 chữ số CCCD" />
+
+        <button class="btn btn-emerald btn-sm" onclick="App.updateCurrentParentInfo()">💾 Lưu tên &amp; CCCD</button>
+
+        <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border);">
+          <label class="form-label" style="margin-top:0;">Đổi Mật khẩu (PIN 4 chữ số)</label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="password" id="newPinInput" maxlength="4" inputmode="numeric" placeholder="Nhập 4 số PIN mới" style="margin-bottom:0;" />
+            <button class="btn btn-primary btn-sm" onclick="App.changeParentPin()">Đổi PIN</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div>
+            <span class="tag tag-blue">👨‍👩‍👧‍👦 Tài khoản Phụ Huynh (${state.parents.length})</span>
+            <h2>Chuyển / Lập Phụ Huynh mới</h2>
+          </div>
+          <button class="btn btn-emerald btn-sm" onclick="App.openRegisterNewParent()">➕ Lập mới</button>
+        </div>
+        ${state.parents
+          .map(
+            (pa) => `
+            <div class="reward-item" style="${pa.id === parent.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
+              <div>
+                <div style="font-weight:700; font-size:13.5px;">👤 ${escapeHtml(pa.name)} ${pa.id === parent.id ? "(Đang dùng)" : ""}</div>
+                <div class="muted" style="font-size:12px;">CCCD: ${escapeHtml(maskCccd(pa.cccd))} • ${getParentChildrenRaw(pa.id).length} bé</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                ${
+                  pa.id !== parent.id
+                    ? `<button class="btn btn-outline btn-sm" onclick="App.switchToParentLogin('${pa.id}')">Đăng nhập</button>
+                       <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteParentAccount('${pa.id}')">🗑️</button>`
+                    : ""
+                }
+              </div>
+            </div>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
+  // ==================== PARENT LEVEL 2: KHÔNG GIAN QUẢN LÝ RIÊNG CỦA 1 BÉ ====================
+  function renderChildContextBar(profile) {
+    return `
+      <div class="child-context-bar">
+        <button class="btn btn-outline btn-sm" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="App.backToChildrenList()">← Danh sách bé</button>
+        <div style="text-align:center; flex:1; min-width:0;">
+          <div style="font-weight:800; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(profile.avatar || "🧒")} ${escapeHtml(profile.name)} (${escapeHtml(profile.ageInfo.displayAge)})</div>
+        </div>
+        <button class="btn btn-outline btn-sm" style="min-height:32px; padding:4px 9px; font-size:11.5px;" onclick="App.lockParentMode()">🔒</button>
+      </div>
+    `;
+  }
+
+  // ---- LEVEL 2 TAB 1: TIẾN ĐỘ (Hôm nay & Reset | Phản biện | Câu hỏi mở) ----
+  function renderChildWorkspaceProgress(profile) {
+    const pState = getPState(profile.id);
     const checkin = Advisor.buildCheckinSummary(pState, profile);
     const lessons = getAvailableLessons(profile, pState);
+    const pendingReb = getPendingRebuttalsCount(pState);
+    const sub = parentSubTabs.progress || "today";
+
+    const subBar = renderSubTabs("progress", [
+      { id: "today", label: "📈 Hôm nay" },
+      { id: "rebuttals", label: pendingReb > 0 ? `⚖️ Phản biện (${pendingReb})` : "⚖️ Phản biện" },
+      { id: "openq", label: "💬 Câu hỏi mở" }
+    ]);
+
+    if (sub === "rebuttals") {
+      const rebList = Object.entries(pState.quizRebuttals || {})
+        .map(([key, val]) => ({ key, ...val }))
+        .filter((r) => r && r.childDecision === "disagree")
+        .sort((a, b) => (a.parentDecision === "pending" ? -1 : 1));
+
+      return `
+        ${renderChildContextBar(profile)}
+        ${subBar}
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="tag tag-amber">⚖️ Phản biện của ${escapeHtml(profile.name)}</span>
+            <span class="tag tag-green">⭐ Đã thưởng: ${pState.rebuttalStars || 0} sao</span>
+          </div>
+          <h2 style="margin-top:8px;">Quyết định của Bố/Mẹ</h2>
+          <p class="muted">Nếu sau khi trao đổi bạn thấy lập luận của con thuyết phục, bấm <strong>⭐ Đồng ý</strong> để cộng điểm và thưởng sao phản biện cho con.</p>
+          ${
+            rebList.length
+              ? rebList
+                  .map((r) => {
+                    const statusBadge =
+                      r.parentDecision === "approved"
+                        ? `<span class="tag tag-green">✅ Đã đồng ý • Thưởng sao</span>`
+                        : r.parentDecision === "rejected"
+                        ? `<span class="tag tag-blue">📘 Giữ đáp án app</span>`
+                        : `<span class="tag tag-rose">⏳ Chờ Bố/Mẹ quyết định</span>`;
+                    return `
+                      <div class="quiz-q" style="${r.parentDecision === "pending" ? "border-color:var(--amber); background:#fffdf5;" : ""}">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                          <div class="quiz-q-title" style="margin:0;">${escapeHtml(r.dayLabel)}: ${escapeHtml(r.lessonTitle)}</div>
+                          ${statusBadge}
+                        </div>
+                        <p style="font-size:13px; margin-bottom:6px;"><strong>Câu hỏi:</strong> ${escapeHtml(r.questionText)}</p>
+                        <p class="muted" style="font-size:12px; margin-bottom:4px;">• <strong>Bé chọn:</strong> ${escapeHtml(r.chosenText)}</p>
+                        <p class="muted" style="font-size:12px; margin-bottom:6px;">• <strong>App gợi ý:</strong> ${escapeHtml(r.bestText)}</p>
+                        <div class="theory-box" style="margin:6px 0; border-left-color:var(--primary);">
+                          <strong>🗣️ Lý lẽ phản biện của con:</strong><br/>"${escapeHtml(r.text)}"
+                        </div>
+                        <div class="rebuttal-ai-reply" style="margin-bottom:8px;">
+                          <strong>🤖 Giải thích của AI:</strong><br/>${escapeHtml(r.aiExplanation)}
+                        </div>
+                        <input type="text" id="parentRebNote_${r.key}" value="${escapeHtml(r.parentNote || "")}" placeholder="Lời nhắn ngắn của Bố/Mẹ cho con (tùy chọn)..." style="font-size:13px; margin-bottom:8px;" />
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                          <button class="btn ${r.parentDecision === "approved" ? "btn-emerald" : "btn-primary"} btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'approved')">
+                            ⭐ Đồng ý với con (+${r.points || 15}đ &amp; Sao thưởng)
+                          </button>
+                          <button class="btn btn-outline btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'rejected')">
+                            📘 Chưa đồng ý
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `<div class="theory-box">Chưa có câu phản biện nào của ${escapeHtml(profile.name)} đang chờ Bố/Mẹ phân xử.</div>`
+          }
+        </div>
+      `;
+    }
 
     if (sub === "openq") {
       const lessonsWithOpen = lessons.filter((l) => l.hasOpenQuestion);
@@ -1102,12 +1444,11 @@
       const prefillRubric = editingOpenQLessonId && selectedLesson ? (selectedLesson.parentRubric || "") : "";
 
       return `
-        ${renderParentMiniBar()}
+        ${renderChildContextBar(profile)}
         ${subBar}
         <div class="card">
-          <span class="tag tag-green">${editingOpenQLessonId ? "✏️ Đang sửa Câu hỏi mở" : "➕ Tạo / Đặt Câu hỏi mở mới"}</span>
-          <h2>${editingOpenQLessonId ? "Chỉnh sửa Câu hỏi mở" : "Đặt Câu hỏi mở vào Ngày cụ thể"}</h2>
-          <p class="muted">Chọn đúng ngày/bài trong tiến trình của <strong>${escapeHtml(profile.name)}</strong> để thêm mới hoặc sửa câu hỏi mở. Câu hỏi sẽ hiện ngay ở Bước 5 của ngày đó.</p>
+          <span class="tag tag-green">${editingOpenQLessonId ? "✏️ Đang sửa Câu hỏi mở" : "➕ Đặt Câu hỏi mở vào Ngày cụ thể"}</span>
+          <h2 style="margin-top:6px;">Tạo / Sửa Câu hỏi mở cho ${escapeHtml(profile.name)}</h2>
 
           <label class="form-label" style="margin-top:6px;">1. Chọn Ngày / Bài học trong tiến trình</label>
           <select id="openQLessonSelect" onchange="App.onPickOpenQLesson(this.value)">
@@ -1120,20 +1461,19 @@
           </select>
 
           <label class="form-label">2. Nội dung Câu hỏi mở</label>
-          <textarea id="openQTextInput" rows="2" placeholder="Ví dụ: Hôm nay con gặp tình huống nào cần giữ bình tĩnh? Con đã xử lý ra sao?">${escapeHtml(prefillText)}</textarea>
+          <textarea id="openQTextInput" rows="2" placeholder="Nhập câu hỏi mở cho ngày này...">${escapeHtml(prefillText)}</textarea>
 
-          <label class="form-label">3. Gợi ý chấm điểm / Rubric cho Bố Mẹ (tùy chọn)</label>
-          <input type="text" id="openQRubricInput" value="${escapeHtml(prefillRubric)}" placeholder="Ví dụ: 4–5 sao nếu con biết tự nhận diện cảm xúc và nêu giải pháp..." />
+          <label class="form-label">3. Gợi ý chấm điểm / Rubric (tùy chọn)</label>
+          <input type="text" id="openQRubricInput" value="${escapeHtml(prefillRubric)}" placeholder="Ví dụ: 4–5 sao nếu con biết nêu ví dụ thực tế..." />
 
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-emerald btn-sm" onclick="App.saveCustomOpenQuestion()">💾 ${editingOpenQLessonId ? "Cập nhật câu hỏi" : "Lưu vào ngày đã chọn"}</button>
-            ${editingOpenQLessonId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditOpenQuestion()">Hủy sửa</button>` : ""}
+            <button class="btn btn-emerald btn-sm" onclick="App.saveCustomOpenQuestion()">💾 ${editingOpenQLessonId ? "Cập nhật" : "Lưu vào ngày đã chọn"}</button>
+            ${editingOpenQLessonId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditOpenQuestion()">Hủy</button>` : ""}
           </div>
         </div>
 
         <div class="card">
           <span class="tag tag-amber">💬 Danh sách Câu hỏi mở (${lessonsWithOpen.length} ngày)</span>
-          <h2>Đối thoại &amp; Chấm điểm Nhân cách</h2>
           ${
             lessonsWithOpen.length
               ? lessonsWithOpen
@@ -1141,19 +1481,17 @@
                     const ans = pState.openAnswers[l.id];
                     const rating = pState.parentRatings[l.id] || 0;
                     return `
-                      <div class="quiz-q" style="${editingOpenQLessonId === l.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
+                      <div class="quiz-q" style="margin-top:10px; ${editingOpenQLessonId === l.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                           <div class="quiz-q-title" style="margin-bottom:4px;">${escapeHtml(l.dayLabel)}: ${escapeHtml(l.title)}</div>
                           ${l.isCustomOpenQ ? `<span class="tag tag-green" style="white-space:nowrap; flex-shrink:0;">Tùy chỉnh</span>` : ""}
                         </div>
                         <p class="muted" style="font-size:12.5px;"><strong>Câu hỏi:</strong> ${escapeHtml(l.openQuestion)}</p>
                         <div class="theory-box" style="margin:6px 0; border-left-color:var(--amber);">
-                          <strong>Trả lời của bé:</strong> ${ans ? escapeHtml(ans) : "<em>(Bé chưa nhập — hoặc đã trả lời miệng)</em>"}
+                          <strong>Trả lời của bé:</strong> ${ans ? escapeHtml(ans) : "<em>(Bé chưa nhập)</em>"}
                         </div>
-                        <p class="muted" style="font-size:12px;"><strong>Gợi ý chấm:</strong> ${escapeHtml(l.parentRubric)}</p>
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px;">
                           <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
-                            <span style="font-size:12px; font-weight:700;">Chấm:</span>
                             ${[1, 2, 3, 4, 5]
                               .map(
                                 (star) =>
@@ -1174,33 +1512,190 @@
                     `;
                   })
                   .join("")
-              : `<p class="muted">Hiện chưa có bài câu hỏi mở cho độ tuổi này.</p>`
+              : `<p class="muted" style="margin-top:8px;">Chưa có bài câu hỏi mở cho độ tuổi này.</p>`
           }
         </div>
       `;
     }
 
+    // Sub-tab: today
+    const currentLesson = getCurrentLesson(profile, pState);
+    const lockedToday = isDailyLocked(pState);
+    const resetTargetId = pState.lastCompletedLessonId || (currentLesson ? currentLesson.id : null);
+    const resetTarget = lessons.find((l) => l.id === resetTargetId) || currentLesson;
+    const hasProgressOnTarget =
+      resetTarget &&
+      (pState.completedLessons.includes(resetTarget.id) ||
+        !!pState.quizSubmitted[resetTarget.id] ||
+        !!pState.lessonEarned[resetTarget.id]);
+
+    return `
+      ${renderChildContextBar(profile)}
+      ${subBar}
+
+      ${
+        checkin.isDue
+          ? `
+        <div class="checkin-banner">
+          <span class="tag tag-rose">🔔 MỐC KIỂM TRA 1–2 TUẦN</span>
+          <h2>Điều chỉnh nội dung cho ${escapeHtml(profile.name)}?</h2>
+          <p>Mạnh nhất: <strong>${escapeHtml(checkin.strongest.name)} (${checkin.strongest.val}đ)</strong> • Cần bồi dưỡng: <strong>${escapeHtml(checkin.weakest.name)} (${checkin.weakest.val}đ)</strong>.</p>
+          <p class="muted">${escapeHtml(checkin.paceAdvice)}</p>
+          <div class="chip-row">
+            <button class="chip-btn" onclick="App.submitCheckinAction('keep')">✅ Giữ nhịp</button>
+            <button class="chip-btn" onclick="App.submitCheckinAction('visual')">🎨 Giảm chữ</button>
+            <button class="chip-btn" onclick="App.submitCheckinAction('challenge')">🚀 Tăng phản biện</button>
+            <button class="chip-btn" onclick="App.setParentChildTab('advisor')">💡 Thêm chủ đề</button>
+          </div>
+          <textarea id="checkinNoteInput" rows="2" placeholder="Ghi chú quan sát con 2 tuần qua..."></textarea>
+          <button class="btn btn-primary btn-sm" onclick="App.saveCheckinNote()">Lưu phản hồi</button>
+        </div>`
+          : ""
+      }
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <span class="tag tag-blue">📈 Chu kỳ Ngày ${pState.daysElapsed}/14</span>
+            <h2 style="margin-bottom:2px;">Tổng quan Học tập</h2>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="App.simulateTwoWeeks()">⏩ Mốc 14 ngày</button>
+        </div>
+
+        <div class="score-grid" style="margin-bottom:10px;">
+          <div class="score-pill" style="background:var(--primary-soft); color:var(--primary);"><span class="val">${pState.scores.curiosity}</span><span class="lbl">🔍 Thám tử</span></div>
+          <div class="score-pill" style="background:var(--rose-soft); color:#be123c;"><span class="val">${pState.scores.empathy}</span><span class="lbl">🧠 Thấu hiểu</span></div>
+          <div class="score-pill" style="background:var(--emerald-soft); color:#047857;"><span class="val">${pState.scores.kindness}</span><span class="lbl">❤️ Nhân ái</span></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700;">
+          <span>Hoàn thành: ${checkin.completed}/${lessons.length} bài</span>
+          <span>🏆 ${getTotalPoints(pState)}đ • ⭐ ${pState.rebuttalStars || 0} sao</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${Math.min(100, Math.round((pState.daysElapsed / 14) * 100))}%; background:var(--primary);"></div>
+        </div>
+
+        ${
+          profile.screenAllowed && resetTarget
+            ? `
+          <div class="theory-box" style="margin-top:12px; border-left-color:var(--rose);">
+            <div style="font-weight:700; font-size:13px; margin-bottom:6px;">
+              ${lockedToday ? "🔒 Hôm nay: Đã xong 1 bài (khóa chờ ngày mai)" : "🟢 Hôm nay: Sẵn sàng học bài mới"}
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button class="btn btn-amber btn-sm" ${hasProgressOnTarget ? "" : "disabled style='opacity:0.5;'"} onclick="App.resetLesson('${resetTarget.id}')">
+                🔄 Reset "${escapeHtml(resetTarget.dayLabel)}"
+              </button>
+              ${lockedToday ? `<button class="btn btn-outline btn-sm" onclick="App.unlockTodayOverride()">🔓 Mở sớm</button>` : ""}
+              <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.resetEntireProfile()">
+                🗑️ Reset về 0đ
+              </button>
+            </div>
+          </div>`
+            : `<p class="muted" style="margin-top:10px;">${escapeHtml(profile.band.scienceReason)}</p>`
+        }
+      </div>
+    `;
+  }
+
+  // ---- LEVEL 2 TAB 2: QUÀ TẶNG (RIÊNG CHO TỪNG BÉ) ----
+  function renderChildWorkspaceRewards(profile) {
+    const pState = getPState(profile.id);
+    return `
+      ${renderChildContextBar(profile)}
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <span class="tag tag-rose">🎁 Quà riêng của ${escapeHtml(profile.name)}</span>
+            <h2>Phần Quà &amp; Mức Điểm</h2>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="App.resetDefaultRewards()">🔄 Mặc định</button>
+        </div>
+        <p class="muted">Mỗi bé có danh sách phần quà phù hợp riêng với độ tuổi và sở thích. Hiện bé có <strong>🏆 ${getTotalPoints(pState)} điểm</strong>.</p>
+
+        ${getActiveRewards(profile.id)
+          .map(
+            (rw) => `
+            <div class="reward-item" style="${editingRewardId === rw.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
+              <div style="display:flex; gap:10px; align-items:center;">
+                <span style="font-size:22px;">${escapeHtml(rw.icon || "🎁")}</span>
+                <div>
+                  <div style="font-weight:700; font-size:13.5px;">${escapeHtml(rw.title)}</div>
+                  <div class="muted" style="font-size:12px;">Cần <strong>${rw.cost} điểm</strong></div>
+                </div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-outline btn-sm" onclick="App.startEditReward('${rw.id}')">✏️</button>
+                <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteReward('${rw.id}')">🗑️</button>
+              </div>
+            </div>`
+          )
+          .join("")}
+
+        <div class="theory-box" style="margin-top:12px; border-left-color:var(--emerald); background:#f8fafc;">
+          <div style="font-weight:800; font-size:13px; margin-bottom:8px;">
+            ${editingRewardId ? "✏️ Đang sửa phần quà" : `➕ Thêm quà riêng cho ${escapeHtml(profile.name)}`}
+          </div>
+          <div class="chip-row" style="margin-bottom:8px;">
+            ${REWARD_ICONS.map(
+              (ic) =>
+                `<button type="button" class="avatar-pick ${draftRewardIcon === ic ? "selected" : ""}" style="width:34px;height:34px;font-size:17px;" onclick="App.pickRewardIcon('${ic}')">${ic}</button>`
+            ).join("")}
+          </div>
+          <input type="text" id="rewardTitleInput" placeholder="Tên phần quà (VD: Đi ăn kem, Mua truyện Conan, Chọn món cuối tuần...)" />
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="number" id="rewardCostInput" min="10" step="10" placeholder="Số điểm (VD: 80)" style="margin-bottom:0; max-width:150px;" />
+            <button class="btn btn-emerald btn-sm" onclick="App.saveCustomReward()">${editingRewardId ? "💾 Lưu sửa" : "➕ Thêm quà"}</button>
+            ${editingRewardId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditReward()">Hủy</button>` : ""}
+          </div>
+        </div>
+      </div>
+
+      ${
+        pState.redeemedRewards.length
+          ? `<div class="card"><h3>📜 Quà ${escapeHtml(profile.name)} đã đổi</h3>${pState.redeemedRewards
+              .map((r) => `<p class="muted">• ${escapeHtml(r.title)} (${escapeHtml(r.date)})</p>`)
+              .join("")}</div>`
+          : ""
+      }
+    `;
+  }
+
+  // ---- LEVEL 2 TAB 3: CỐ VẤN (RIÊNG CHO TỪNG BÉ: Hỏi Cố vấn | Kho Bài AI | Lưu sau) ----
+  function renderChildWorkspaceAdvisor(profile) {
+    const pState = getPState(profile.id);
+    const sub = parentSubTabs.advisor || "ask";
+    const hasKey = Boolean((state.geminiApiKey || "").trim());
+    const activeModel = state.geminiModel || "gemini-4-hydrogen";
+
+    const subBar = renderSubTabs("advisor", [
+      { id: "ask", label: "🔍 Hỏi Cố vấn" },
+      { id: "bank", label: "📚 Kho Bài AI" },
+      { id: "saved", label: "🗂️ Lưu sau" }
+    ]);
+
     if (sub === "bank") {
       const totalUnique = getAllBaseLessons().length + AppData.moneySeriesLessons.length + (state.sharedLessonBank || []).length;
       return `
-        ${renderParentMiniBar()}
+        ${renderChildContextBar(profile)}
         ${subBar}
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="tag tag-violet">📚 Kho Database Bài Giảng Dùng Chung</span>
+            <span class="tag tag-violet">📚 Kho Database Bài Giảng</span>
             <span class="tag tag-green" style="white-space:nowrap;">${totalUnique} bài duy nhất</span>
           </div>
           <h2 style="margin-top:8px;">Tạo Bài Mới Hôm Nay cho ${escapeHtml(profile.name)}</h2>
-          <p class="muted">AI phân tích tuổi, giới tính, sở thích &amp; lịch sử đã học để soạn 1 bài hoàn toàn mới, lưu vào kho chung chống trùng theo <code>topicKey</code>.</p>
+          <p class="muted">AI đọc hồ sơ ${escapeHtml(profile.ageInfo.displayAge)}, sở thích &amp; lịch sử đã học để tạo 1 bài hoàn toàn mới, lưu vào kho chung chống trùng lặp.</p>
           ${
             profile.screenAllowed
               ? `<button class="btn btn-primary" ${aiBusyDaily ? "disabled" : ""} onclick="App.generateDailyBankLesson()">
                   ${
                     aiBusyDaily
-                      ? '<span class="spinner-inline"></span> Đang tạo bài mới chống trùng lặp bằng AI...'
-                      : state.geminiApiKey
+                      ? '<span class="spinner-inline"></span> Đang tạo bài mới bằng AI...'
+                      : hasKey
                       ? `✨ AI Tạo 1 Bài Mới Hôm Nay cho ${escapeHtml(profile.name)}`
-                      : "🔑 Vào ⚙️ Tài Khoản → 🤖 Kết nối AI để gắn Gemini Key"
+                      : "🔑 Vào Cài Đặt → Kết nối AI để gắn Gemini Key"
                   }
                 </button>`
               : `<p class="muted">Bé dưới 3 tuổi đang ở chế độ tương tác không màn hình.</p>`
@@ -1221,103 +1716,134 @@
                     )
                     .join("")}
                 </div>`
-              : `<p class="muted" style="margin-top:10px; font-size:12.5px;">Chưa có bài AI tạo thêm trong kho chung — hiện đang dùng ${getAllBaseLessons().length + AppData.moneySeriesLessons.length} bài giáo trình chuẩn.</p>`
+              : ""
           }
         </div>
       `;
     }
 
-    // Sub-tab: progress (default)
-    const currentLesson = getCurrentLesson();
-    const lockedToday = isDailyLocked(pState);
-    const resetTargetId = pState.lastCompletedLessonId || (currentLesson ? currentLesson.id : null);
-    const resetTarget = lessons.find((l) => l.id === resetTargetId) || currentLesson;
-    const hasProgressOnTarget =
-      resetTarget &&
-      (pState.completedLessons.includes(resetTarget.id) ||
-        !!pState.quizSubmitted[resetTarget.id] ||
-        !!pState.lessonEarned[resetTarget.id]);
+    if (sub === "saved") {
+      return `
+        ${renderChildContextBar(profile)}
+        ${subBar}
+        <div class="card">
+          <span class="tag tag-violet">🗂️ Chủ đề để dành của ${escapeHtml(profile.name)}</span>
+          <h2>Kho Ý tưởng cho Tuổi Lớn hơn</h2>
+          ${
+            pState.savedFutureTopics.length
+              ? pState.savedFutureTopics.map((t) => `<p class="muted">• ${escapeHtml(t)}</p>`).join("")
+              : `<p class="muted">Chưa có chủ đề nào được lưu cho ${escapeHtml(profile.name)}.</p>`
+          }
+        </div>
+      `;
+    }
 
+    const evalRes = pState.lastEvaluation;
     return `
-      ${renderParentMiniBar()}
+      ${renderChildContextBar(profile)}
       ${subBar}
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <span class="tag tag-violet">🧭 Cố vấn riêng cho ${escapeHtml(profile.name)}</span>
+          <button class="chip-btn" style="font-size:11px;" onclick="App.goToAiSettings()">
+            ${hasKey ? `🟢 ${escapeHtml(activeModel)}` : "⚪ Offline • Cài AI"}
+          </button>
+        </div>
+        <p class="muted">Nhập chủ đề muốn dạy — cân nhắc riêng cho độ tuổi <strong>${escapeHtml(profile.ageInfo.displayAge)}</strong> xem nên dạy ngay hay để sau.</p>
+
+        <div class="chip-row">
+          <button class="chip-btn" onclick="App.fillTopicSample('Đồng tiền: cách sử dụng, lý do dùng tiền, cách quản lý tiền, lợi ích và nguy cơ của bé khi dùng tiền')">💰 Đồng tiền</button>
+          <button class="chip-btn" onclick="App.fillTopicSample('Cách sử dụng mạng xã hội, YouTube và game an toàn')">📱 Mạng &amp; Game</button>
+          <button class="chip-btn" onclick="App.fillTopicSample('Hiểu về luật lệ, công bằng và kỹ năng tranh biện')">⚖️ Luật lệ</button>
+        </div>
+
+        <textarea id="topicProposalInput" rows="3" placeholder="Nhập chủ đề muốn hỏi Cố vấn...">${escapeHtml(pState.lastTopicInput || "")}</textarea>
+        <button class="btn btn-primary" ${aiBusyEval ? "disabled" : ""} onclick="App.evaluateTopicInput()">
+          ${aiBusyEval ? '<span class="spinner-inline"></span> Đang phân tích bằng AI...' : hasKey ? `🤖 Phân tích bằng ${escapeHtml(activeModel)}` : "🔍 Phân tích Thời điểm Phù hợp (Offline)"}
+        </button>
+      </div>
 
       ${
-        checkin.isDue
+        evalRes
           ? `
-        <div class="checkin-banner">
-          <span class="tag tag-rose">🔔 ĐÃ ĐẾN MỐC KIỂM TRA 1–2 TUẦN</span>
-          <h2>Bạn có muốn thêm, bớt hay đổi nội dung cho con không?</h2>
-          <p><strong>Tổng kết chu kỳ:</strong> Mạnh nhất <strong>${escapeHtml(checkin.strongest.name)} (${checkin.strongest.val}đ)</strong> • Cần bồi dưỡng thêm <strong>${escapeHtml(checkin.weakest.name)} (${checkin.weakest.val}đ)</strong>.</p>
-          <p class="muted">${escapeHtml(checkin.paceAdvice)}</p>
-          <div class="chip-row">
-            <button class="chip-btn" onclick="App.submitCheckinAction('keep')">✅ Giữ nguyên nhịp</button>
-            <button class="chip-btn" onclick="App.submitCheckinAction('visual')">🎨 Giảm chữ, tăng hình</button>
-            <button class="chip-btn" onclick="App.submitCheckinAction('challenge')">🚀 Tăng phản biện</button>
-            <button class="chip-btn" onclick="App.goToAdvisor()">💡 Thêm chủ đề mới</button>
-          </div>
-          <textarea id="checkinNoteInput" rows="2" placeholder="Ghi chú sau 1–2 tuần quan sát con..."></textarea>
-          <button class="btn btn-primary btn-sm" onclick="App.saveCheckinNote()">Lưu phản hồi</button>
+        <div class="card">
+          <span class="tag tag-blue">${escapeHtml(evalRes.badge)}</span>
+          <h2>${escapeHtml(evalRes.topicTitle)}</h2>
+          <p>${escapeHtml(evalRes.summary)}</p>
+          ${evalRes.now.length ? `<div class="tier-box tier-now"><div class="tier-title">🟢 NÊN ĐƯA VÀO NGAY (${escapeHtml(profile.ageInfo.displayAge)})</div><ul class="tier-list">${evalRes.now.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul></div>` : ""}
+          ${evalRes.caution.length ? `<div class="tier-box tier-caution"><div class="tier-title">🟡 ĐƯA VÀO CÓ ĐIỀU KIỆN / LƯU Ý</div><ul class="tier-list">${evalRes.caution.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul></div>` : ""}
+          ${evalRes.later.length ? `<div class="tier-box tier-later"><div class="tier-title">🟣 NÊN ĐỂ SAU</div><ul class="tier-list">${evalRes.later.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul></div>` : ""}
+          ${
+            hasKey && profile.screenAllowed
+              ? `<button class="btn btn-primary" style="margin-bottom:8px;" ${aiBusyLesson ? "disabled" : ""} onclick="App.generateLessonFromAdvisor()">
+                  ${aiBusyLesson ? '<span class="spinner-inline"></span> Đang soạn bài 5 bước...' : "✨ Tạo 1 Bài học 5 bước bằng AI cho chủ đề này"}
+                </button>`
+              : ""
+          }
+          ${
+            evalRes.canInjectMoney
+              ? `<button class="btn btn-emerald" onclick="App.injectMoneyLessons()">➕ Thêm 3 bài 'Đồng tiền &amp; Nhân cách'</button>`
+              : `<button class="btn btn-outline" onclick="App.saveTopicForLater()">📌 Lưu vào Kho Tuổi lớn hơn</button>`
+          }
         </div>`
           : ""
       }
+    `;
+  }
 
+  // ---- LEVEL 2 TAB 4: HỒ SƠ & PHÂN TÍCH CÁ TÍNH CỦA BÉ ----
+  function renderChildWorkspaceProfile(profile) {
+    return `
+      ${renderChildContextBar(profile)}
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
           <div>
-            <span class="tag tag-blue">📊 ${escapeHtml(profile.displayName)}</span>
-            <h2>Tiến độ &amp; Kiểm soát Hôm nay</h2>
+            <span class="tag tag-blue">🧠 Hồ sơ &amp; Cá tính</span>
+            <h2>${escapeHtml(profile.displayName)}</h2>
+            <p class="muted" style="font-size:12.5px;">${escapeHtml(profile.genderLabel)} • Sinh: ${escapeHtml(profile.dob)} • ${profile.pin ? `🔐 PIN: <strong>${escapeHtml(profile.pin)}</strong>` : "🔓 Không khóa PIN"}</p>
           </div>
-          <button class="btn btn-outline btn-sm" onclick="App.simulateTwoWeeks()">⏩ Thử mốc 14 ngày</button>
+          <button class="btn btn-outline btn-sm" onclick="App.startEditProfile('${profile.id}')">✏️ Sửa</button>
         </div>
 
-        <div style="margin-top:8px;">
-          <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700;">
-            <span>Chu kỳ: Ngày ${pState.daysElapsed}/14</span>
-            <span>Xong: ${checkin.completed} bài • Quỹ: ${getTotalPoints(pState)}đ</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" style="width:${Math.min(100, Math.round((pState.daysElapsed / 14) * 100))}%; background:var(--primary);"></div>
-          </div>
-        </div>
-
-        <div class="theory-box" style="margin-top:10px; border-left-color:var(--violet);">
-          <div style="font-size:12.5px;">
-            <strong>🎯 Gợi ý dẫn dắt:</strong> ${escapeHtml(profile.coachingSummary || profile.note || "Chưa có ghi chú riêng.")}
-          </div>
-          <div class="muted" style="font-size:12px; margin-top:4px;">
-            ⏱️ <strong>${escapeHtml(profile.weekdayTime)}</strong> (ngày thường) • <strong>${escapeHtml(profile.weekendTime)}</strong> (cuối tuần)
-          </div>
+        <div class="theory-box" style="border-left-color:var(--violet);">
+          <div style="font-size:13px;"><strong>🎯 Chiến lược dẫn dắt:</strong> ${escapeHtml(profile.coachingSummary || profile.note || "Chưa có ghi chú riêng.")}</div>
+          <div class="muted" style="font-size:12px; margin-top:4px;">⏱️ ${escapeHtml(profile.weekdayTime)} (ngày thường) • ${escapeHtml(profile.weekendTime)} (cuối tuần)</div>
         </div>
 
         ${
-          profile.screenAllowed && resetTarget
-            ? `
-          <div class="theory-box" style="margin-top:10px; border-left-color:var(--rose);">
-            <div style="font-weight:700; font-size:13px; margin-bottom:6px;">
-              ${lockedToday ? "🔒 Hôm nay: Đã học xong 1 bài (khóa chờ ngày mai)" : "🟢 Hôm nay: Sẵn sàng học bài mới"}
-            </div>
-            <div style="display:flex; flex-wrap:wrap; gap:8px;">
-              <button class="btn btn-amber btn-sm" ${hasProgressOnTarget ? "" : "disabled style='opacity:0.5;'"} onclick="App.resetLesson('${resetTarget.id}')">
-                🔄 Reset "${escapeHtml(resetTarget.dayLabel)}"
-              </button>
-              ${
-                lockedToday
-                  ? `<button class="btn btn-outline btn-sm" onclick="App.unlockTodayOverride()">🔓 Mở khóa sớm</button>`
-                  : ""
-              }
-              <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.resetEntireProfile()">
-                🗑️ Reset về 0đ
-              </button>
-            </div>
-          </div>`
+          profile.interestLabels.length
+            ? `<div class="chip-row" style="margin-top:8px;">${profile.interestLabels.map((lbl) => `<span class="tag tag-amber">${escapeHtml(lbl)}</span>`).join("")}</div>`
             : ""
         }
+        ${
+          profile.traitObjects.length
+            ? `<div class="chip-row">${profile.traitObjects.map((tr) => `<span class="tag tag-violet">${escapeHtml(tr.label)}</span>`).join("")}</div>`
+            : ""
+        }
+
+        ${
+          profile.aiPersonalityProfile
+            ? `<div class="tier-box tier-now" style="margin-top:8px;">
+                <div class="tier-title">🧠 Chân dung Cá tính (AI Phân tích):</div>
+                <p style="font-size:12.5px; margin-bottom:4px;"><strong>${escapeHtml(profile.aiPersonalityProfile.headline)}</strong></p>
+                <p style="font-size:12px; margin-bottom:2px;">• <strong>Điểm mạnh:</strong> ${escapeHtml((profile.aiPersonalityProfile.strengths || []).join("; "))}</p>
+                <p style="font-size:12px; margin-bottom:2px;">• <strong>Cần nâng đỡ:</strong> ${escapeHtml((profile.aiPersonalityProfile.watchouts || []).join("; "))}</p>
+                <p style="font-size:12px; margin-bottom:2px;">• <strong>Giọng điệu dẫn dắt:</strong> ${escapeHtml(profile.aiPersonalityProfile.teachingTone || "")}</p>
+                <p style="font-size:12px; margin-bottom:0;">• <strong>5 chủ đề gợi ý:</strong> ${escapeHtml((profile.aiPersonalityProfile.nextTopics || []).join(" • "))}</p>
+              </div>`
+            : ""
+        }
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn btn-primary btn-sm" ${aiBusyPersonalityId === profile.id ? "disabled" : ""} onclick="App.analyzeProfilePersonality('${profile.id}')">
+            ${aiBusyPersonalityId === profile.id ? "⏳ Đang phân tích..." : "🧠 AI Phân tích Chân dung Cá tính"}
+          </button>
+          <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteProfile('${profile.id}')">🗑️ Xóa hồ sơ bé</button>
+        </div>
       </div>
     `;
   }
 
-  // ---- TAB 2: CON & QUÀ (Hồ sơ bé | Quà đổi điểm | Bảng thời lượng) ----
   function renderProfileForm() {
     const d = draftProfile;
     const preview = Advisor.enrichProfile(d);
@@ -1334,10 +1860,7 @@
         <label class="form-label">1. Biểu tượng đại diện</label>
         <div class="chip-row">
           ${AppData.avatarOptions
-            .map(
-              (av) =>
-                `<button type="button" class="avatar-pick ${d.avatar === av ? "selected" : ""}" onclick="App.updateDraftField('avatar', '${av}')">${av}</button>`
-            )
+            .map((av) => `<button type="button" class="avatar-pick ${d.avatar === av ? "selected" : ""}" onclick="App.updateDraftField('avatar', '${av}')">${av}</button>`)
             .join("")}
         </div>
 
@@ -1347,21 +1870,18 @@
         <label class="form-label">3. Giới tính</label>
         <div class="chip-row">
           ${(AppData.genderOptions || [])
-            .map(
-              (g) =>
-                `<button type="button" class="chip-select ${(d.gender || "boy") === g.id ? "selected" : ""}" onclick="App.updateDraftField('gender', '${g.id}')">${escapeHtml(g.label)}</button>`
-            )
+            .map((g) => `<button type="button" class="chip-select ${(d.gender || "boy") === g.id ? "selected" : ""}" onclick="App.updateDraftField('gender', '${g.id}')">${escapeHtml(g.label)}</button>`)
             .join("")}
         </div>
 
-        <label class="form-label">4. Ngày tháng năm sinh (Tự tính tuổi &amp; sắp xếp lộ trình)</label>
+        <label class="form-label">4. Ngày tháng năm sinh</label>
         <input type="date" id="profDobInput" value="${escapeHtml(d.dob)}" onchange="App.updateDraftField('dob', this.value)" />
 
-        <label class="form-label">4b. Mật khẩu riêng của bé (4 chữ số — chống học nhầm của nhau)</label>
+        <label class="form-label">4b. Mật khẩu riêng của bé (4 chữ số)</label>
         <input type="text" id="profPinInput" maxlength="4" inputmode="numeric" value="${escapeHtml(d.pin || "")}" placeholder="Ví dụ: 1111 (để trống nếu không khóa)" oninput="App.updateDraftText('pin', this.value)" />
 
         <div class="tier-box tier-now" style="margin-top:4px;">
-          <div class="tier-title">⚡ Hệ thống tự động xếp lịch theo ngày sinh:</div>
+          <div class="tier-title">⚡ Xếp lịch tự động theo ngày sinh:</div>
           <div style="font-size:13px;">
             • Tuổi: <strong>${escapeHtml(preview.ageInfo.displayAge)}</strong> → Nhóm <strong>${escapeHtml(preview.band.label)}</strong><br/>
             • Thời lượng: <strong>${escapeHtml(preview.weekdayTime)}</strong> (ngày thường) | <strong>${escapeHtml(preview.weekendTime)}</strong> (cuối tuần)<br/>
@@ -1379,7 +1899,7 @@
             .join("")}
         </div>
         <label class="form-label" style="margin-top:4px; font-size:12.5px; color:var(--text-muted);">✨ Sở thích Khác (tự điền, cách nhau bằng dấu phẩy):</label>
-        <input type="text" id="profCustomInterestInput" value="${escapeHtml(d.customInterest || "")}" placeholder="Ví dụ: đọc Conan, lắp ráp Lego, khủng long, bóng đá..." oninput="App.updateDraftText('customInterest', this.value)" onblur="App.refreshProfilePreview()" />
+        <input type="text" id="profCustomInterestInput" value="${escapeHtml(d.customInterest || "")}" placeholder="Ví dụ: đọc Conan, lắp ráp Lego, khủng long..." oninput="App.updateDraftText('customInterest', this.value)" onblur="App.refreshProfilePreview()" />
         ${
           preview.customInterestAnalysis && preview.customInterestAnalysis.insightNote
             ? `<div class="quiz-feedback best" style="margin-top:-2px; margin-bottom:10px;">🧠 <strong>Phân tích sở thích riêng:</strong> ${escapeHtml(preview.customInterestAnalysis.insightNote)}</div>`
@@ -1393,37 +1913,27 @@
 
         <label class="form-label">6. Khí chất giao tiếp</label>
         <select onchange="App.updateDraftField('temperament', this.value)">
-          ${AppData.temperamentOptions
-            .map((t) => `<option value="${t.id}" ${d.temperament === t.id ? "selected" : ""}>${escapeHtml(t.label)}</option>`)
-            .join("")}
+          ${AppData.temperamentOptions.map((t) => `<option value="${t.id}" ${d.temperament === t.id ? "selected" : ""}>${escapeHtml(t.label)}</option>`).join("")}
         </select>
 
         <label class="form-label">7. Kênh tiếp thu mạnh nhất</label>
         <select onchange="App.updateDraftField('learningStyle', this.value)">
-          ${AppData.learningStyleOptions
-            .map((s) => `<option value="${s.id}" ${d.learningStyle === s.id ? "selected" : ""}>${escapeHtml(s.label)}</option>`)
-            .join("")}
+          ${AppData.learningStyleOptions.map((s) => `<option value="${s.id}" ${d.learningStyle === s.id ? "selected" : ""}>${escapeHtml(s.label)}</option>`).join("")}
         </select>
 
         <label class="form-label">8. Phản ứng khi gặp xung đột / bị trêu / thất bại</label>
         <select onchange="App.updateDraftField('conflictStyle', this.value)">
-          ${(AppData.conflictStyleOptions || [])
-            .map((c) => `<option value="${c.id}" ${(d.conflictStyle || "negotiate") === c.id ? "selected" : ""}>${escapeHtml(c.label)}</option>`)
-            .join("")}
+          ${(AppData.conflictStyleOptions || []).map((c) => `<option value="${c.id}" ${(d.conflictStyle || "negotiate") === c.id ? "selected" : ""}>${escapeHtml(c.label)}</option>`).join("")}
         </select>
 
         <label class="form-label">9. Động lực giúp bé hào hứng học nhất</label>
         <select onchange="App.updateDraftField('motivation', this.value)">
-          ${(AppData.motivationOptions || [])
-            .map((m) => `<option value="${m.id}" ${(d.motivation || "detective_challenge") === m.id ? "selected" : ""}>${escapeHtml(m.label)}</option>`)
-            .join("")}
+          ${(AppData.motivationOptions || []).map((m) => `<option value="${m.id}" ${(d.motivation || "detective_challenge") === m.id ? "selected" : ""}>${escapeHtml(m.label)}</option>`).join("")}
         </select>
 
         <label class="form-label">10. Vị trí trong gia đình</label>
         <select onchange="App.updateDraftField('familyRole', this.value)">
-          ${(AppData.familyRoleOptions || [])
-            .map((f) => `<option value="${f.id}" ${(d.familyRole || "oldest") === f.id ? "selected" : ""}>${escapeHtml(f.label)}</option>`)
-            .join("")}
+          ${(AppData.familyRoleOptions || []).map((f) => `<option value="${f.id}" ${(d.familyRole || "oldest") === f.id ? "selected" : ""}>${escapeHtml(f.label)}</option>`).join("")}
         </select>
 
         <label class="form-label">11. Đặc tính tâm lý cần bồi dưỡng ưu tiên</label>
@@ -1450,444 +1960,7 @@
     `;
   }
 
-  function renderParentKids() {
-    if (editingProfileId !== null && draftProfile) {
-      return `${renderParentMiniBar()}${renderProfileForm()}`;
-    }
-
-    const parent = getActiveParent();
-    const profiles = getEnrichedProfiles();
-    const activeProfile = getProfile();
-    const sub = parentSubTabs.kids || "profiles";
-    const subBar = renderSubTabs("kids", [
-      { id: "profiles", label: `👶 Hồ sơ bé (${profiles.length})` },
-      { id: "rewards", label: "🎁 Quà đổi điểm" },
-      { id: "durations", label: "⏱️ Thời lượng" }
-    ]);
-
-    if (sub === "rewards") {
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div>
-              <span class="tag tag-rose">🎁 Quà của ${escapeHtml(parent.name)}</span>
-              <h2>Tự chọn Phần Quà &amp; Mức Điểm</h2>
-            </div>
-            <button class="btn btn-outline btn-sm" onclick="App.resetDefaultRewards()">🔄 Mặc định</button>
-          </div>
-          <p class="muted">Danh sách quà riêng cho các bé thuộc tài khoản này.</p>
-
-          ${getActiveRewards()
-            .map(
-              (rw) => `
-              <div class="reward-item" style="${editingRewardId === rw.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
-                <div style="display:flex; gap:10px; align-items:center;">
-                  <span style="font-size:22px;">${escapeHtml(rw.icon || "🎁")}</span>
-                  <div>
-                    <div style="font-weight:700; font-size:13.5px;">${escapeHtml(rw.title)}</div>
-                    <div class="muted" style="font-size:12px;">Cần <strong>${rw.cost} điểm</strong></div>
-                  </div>
-                </div>
-                <div style="display:flex; gap:6px;">
-                  <button class="btn btn-outline btn-sm" onclick="App.startEditReward('${rw.id}')">✏️</button>
-                  <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteReward('${rw.id}')">🗑️</button>
-                </div>
-              </div>`
-            )
-            .join("")}
-
-          <div class="theory-box" style="margin-top:12px; border-left-color:var(--emerald); background:#f8fafc;">
-            <div style="font-weight:800; font-size:13px; margin-bottom:8px;">
-              ${editingRewardId ? "✏️ Đang sửa phần quà" : "➕ Thêm phần quà mới"}
-            </div>
-            <div class="chip-row" style="margin-bottom:8px;">
-              ${REWARD_ICONS.map(
-                (ic) =>
-                  `<button type="button" class="avatar-pick ${draftRewardIcon === ic ? "selected" : ""}" style="width:34px;height:34px;font-size:17px;" onclick="App.pickRewardIcon('${ic}')">${ic}</button>`
-              ).join("")}
-            </div>
-            <input type="text" id="rewardTitleInput" placeholder="Tên phần quà (VD: Đi ăn kem, Mua sách, Chọn phim cuối tuần...)" />
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="number" id="rewardCostInput" min="10" step="10" placeholder="Số điểm (VD: 80)" style="margin-bottom:0; max-width:160px;" />
-              <button class="btn btn-emerald btn-sm" onclick="App.saveCustomReward()">${editingRewardId ? "💾 Lưu sửa" : "➕ Thêm quà"}</button>
-              ${editingRewardId ? `<button class="btn btn-outline btn-sm" onclick="App.cancelEditReward()">Hủy</button>` : ""}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    if (sub === "durations") {
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <span class="tag tag-amber">⏱️ Bảng Thời lượng Khoa học (0 – 18 tuổi)</span>
-          <h2>Khuyến nghị Ngày thường vs Cuối tuần</h2>
-          <p class="muted">Ứng dụng tự động áp dụng theo thứ trong tuần và độ tuổi từng bé (hàng tô xanh là bé đang chọn):</p>
-          <table class="duration-table">
-            <thead>
-              <tr>
-                <th>Độ tuổi</th>
-                <th>Ngày thường</th>
-                <th>Cuối tuần</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${AppData.ageBands
-                .map(
-                  (b) => `
-                  <tr class="${activeProfile && activeProfile.band.id === b.id ? "active-band" : ""}">
-                    <td>${escapeHtml(b.label)}</td>
-                    <td>${escapeHtml(b.weekdayTime)}</td>
-                    <td>${escapeHtml(b.weekendTime)}</td>
-                  </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>
-        </div>
-      `;
-    }
-
-    // Sub-tab: profiles
-    return `
-      ${renderParentMiniBar()}
-      ${subBar}
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div>
-            <span class="tag tag-blue">👶 Con của ${escapeHtml(parent.name)}</span>
-            <h2>Danh sách các Bé (${profiles.length} bé)</h2>
-          </div>
-          <button class="btn btn-primary btn-sm" onclick="App.startCreateProfile()">➕ Tạo tài khoản bé</button>
-        </div>
-
-        ${
-          profiles.length
-            ? profiles
-                .map((p) => {
-                  const pState = getPState(p.id);
-                  const lessonsCount = getAvailableLessons(p, pState).length;
-                  return `
-                    <div class="quiz-q" style="${activeProfile && p.id === activeProfile.id ? "border-color:var(--primary); background:#f8fbff;" : ""}">
-                      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                        <div>
-                          <div style="font-weight:800; font-size:15px;">${escapeHtml(p.displayName)}</div>
-                          <div class="muted" style="font-size:12px;">${escapeHtml(p.genderLabel)} • ${p.pin ? `🔐 PIN: <strong>${escapeHtml(p.pin)}</strong>` : "🔓 Không khóa"} • Sinh: ${escapeHtml(p.dob || "")}</div>
-                        </div>
-                        <span class="tag tag-green" style="white-space:nowrap; flex-shrink:0;">${p.screenAllowed ? `${lessonsCount} bài` : "Không màn hình"}</span>
-                      </div>
-                      <div style="font-size:12px; margin:6px 0;" class="muted">
-                        ⏱️ ${escapeHtml(p.weekdayTime)} (ngày thường) • ${escapeHtml(p.weekendTime)} (cuối tuần)
-                      </div>
-                      ${
-                        p.interestLabels.length
-                          ? `<div class="chip-row" style="margin-bottom:6px;">${p.interestLabels
-                              .map((lbl) => `<span class="tag tag-amber">${escapeHtml(lbl)}</span>`)
-                              .join("")}</div>`
-                          : ""
-                      }
-                      ${
-                        p.aiPersonalityProfile
-                          ? `<div class="tier-box tier-now" style="margin-bottom:8px;">
-                              <div class="tier-title">🧠 Chân dung Cá tính (AI):</div>
-                              <p style="font-size:12.5px; margin-bottom:4px;"><strong>${escapeHtml(p.aiPersonalityProfile.headline)}</strong></p>
-                              <p style="font-size:12px; margin-bottom:2px;">• <strong>Mạnh:</strong> ${escapeHtml((p.aiPersonalityProfile.strengths || []).join("; "))}</p>
-                              <p style="font-size:12px; margin-bottom:2px;">• <strong>Cần nâng đỡ:</strong> ${escapeHtml((p.aiPersonalityProfile.watchouts || []).join("; "))}</p>
-                              <p style="font-size:12px; margin-bottom:0;">• <strong>5 chủ đề gợi ý:</strong> ${escapeHtml((p.aiPersonalityProfile.nextTopics || []).join(" • "))}</p>
-                            </div>`
-                          : ""
-                      }
-                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <button class="btn btn-outline btn-sm" onclick="App.selectProfile('${p.id}')">${activeProfile && p.id === activeProfile.id ? "✅ Đang chọn" : "👉 Chọn"}</button>
-                        <button class="btn btn-outline btn-sm" onclick="App.startEditProfile('${p.id}')">✏️ Sửa</button>
-                        <button class="btn btn-primary btn-sm" ${aiBusyPersonalityId === p.id ? "disabled" : ""} onclick="App.analyzeProfilePersonality('${p.id}')">
-                          ${aiBusyPersonalityId === p.id ? "⏳ Đang phân tích..." : "🧠 AI Cá tính"}
-                        </button>
-                        <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteProfile('${p.id}')">🗑️</button>
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")
-            : `<div class="theory-box" style="margin-top:10px;">Bạn chưa tạo hồ sơ bé nào. Hãy bấm <strong>➕ Tạo tài khoản bé</strong> ở góc trên để thêm con của bạn nhé!</div>`
-        }
-      </div>
-    `;
-  }
-
-  // ---- TAB 3: CỐ VẤN AI (Hỏi Cố vấn | Kho Lưu sau) ----
-  function renderParentAdvisor() {
-    const profile = getProfile();
-    const sub = parentSubTabs.advisor || "ask";
-    const subBar = renderSubTabs("advisor", [
-      { id: "ask", label: "🔍 Hỏi Cố vấn" },
-      { id: "saved", label: "🗂️ Kho Lưu sau" }
-    ]);
-
-    if (!profile) {
-      return `
-        ${renderParentMiniBar()}
-        <div class="card" style="text-align:center;">
-          <h2>Cần tạo ít nhất 1 hồ sơ bé</h2>
-          <p class="muted">Cố vấn sẽ phân tích chủ đề dựa trên đúng độ tuổi và cá tính của bé.</p>
-          <button class="btn btn-primary" onclick="App.goCreateFirstChild()">➕ Tạo hồ sơ bé ngay</button>
-        </div>
-      `;
-    }
-
-    const pState = getPState();
-    const evalRes = state.lastEvaluation;
-    const hasKey = Boolean((state.geminiApiKey || "").trim());
-    const activeModel = state.geminiModel || "gemini-4-hydrogen";
-
-    if (sub === "saved") {
-      const aiLessons = pState.aiLessons || [];
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <span class="tag tag-violet">🗂️ Kho Ý tưởng đã lưu cho ${escapeHtml(profile.name)}</span>
-          <h2>Chủ đề để dành cho Tuổi lớn hơn</h2>
-          ${
-            pState.savedFutureTopics.length
-              ? pState.savedFutureTopics.map((t) => `<p class="muted">• ${escapeHtml(t)}</p>`).join("")
-              : `<p class="muted">Chưa có chủ đề nào được lưu. Khi hỏi Cố vấn ở tab bên cạnh, bạn có thể bấm "Lưu phần Để sau".</p>`
-          }
-        </div>
-        ${
-          aiLessons.length
-            ? `<div class="card">
-                <h3>🤖 Bài học AI riêng của ${escapeHtml(profile.name)} (${aiLessons.length} bài)</h3>
-                ${aiLessons
-                  .map(
-                    (al) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--border);">
-                      <div style="font-size:13px;"><strong>${escapeHtml(al.title)}</strong><br/><span class="muted" style="font-size:11.5px;">${escapeHtml(al.pillar)}</span></div>
-                      <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteAiLesson('${al.id}')">Xóa</button>
-                    </div>`
-                  )
-                  .join("")}
-              </div>`
-            : ""
-        }
-      `;
-    }
-
-    return `
-      ${renderParentMiniBar()}
-      ${subBar}
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-          <span class="tag tag-violet">🧭 Cố vấn cho ${escapeHtml(profile.displayName)}</span>
-          <button class="chip-btn" style="font-size:11px;" onclick="App.goToAiSettings()">
-            ${hasKey ? `🟢 AI: ${escapeHtml(activeModel)}` : "⚪ Offline • Cài AI Key"}
-          </button>
-        </div>
-        <p class="muted">Nhập chủ đề muốn dạy con — hệ thống sẽ cân nhắc theo độ tuổi <strong>${escapeHtml(profile.ageInfo.displayAge)}</strong> xem phần nào nên dạy ngay hay để sau.</p>
-
-        <div class="chip-row">
-          <button class="chip-btn" onclick="App.fillTopicSample('Đồng tiền: cách sử dụng, lý do dùng tiền, cách quản lý tiền, lợi ích và nguy cơ của bé khi dùng tiền')">💰 Đồng tiền</button>
-          <button class="chip-btn" onclick="App.fillTopicSample('Cách sử dụng mạng xã hội, YouTube và game an toàn')">📱 Mạng &amp; Game</button>
-          <button class="chip-btn" onclick="App.fillTopicSample('Hiểu về luật lệ, công bằng và kỹ năng tranh biện')">⚖️ Luật lệ</button>
-        </div>
-
-        <textarea id="topicProposalInput" rows="3" placeholder="Nhập chủ đề muốn hỏi Cố vấn...">${escapeHtml(state.lastTopicInput)}</textarea>
-        <button class="btn btn-primary" ${aiBusyEval ? "disabled" : ""} onclick="App.evaluateTopicInput()">
-          ${aiBusyEval ? '<span class="spinner-inline"></span> Đang phân tích bằng AI...' : hasKey ? `🤖 Phân tích bằng ${escapeHtml(activeModel)}` : "🔍 Phân tích Thời điểm Phù hợp (Offline)"}
-        </button>
-      </div>
-
-      ${
-        evalRes
-          ? `
-        <div class="card">
-          <span class="tag tag-blue">${escapeHtml(evalRes.badge)}</span>
-          <h2>${escapeHtml(evalRes.topicTitle)}</h2>
-          <p>${escapeHtml(evalRes.summary)}</p>
-
-          ${
-            evalRes.now.length
-              ? `<div class="tier-box tier-now">
-                  <div class="tier-title">🟢 NÊN ĐƯA VÀO NGAY (${escapeHtml(profile.ageInfo.displayAge)})</div>
-                  <ul class="tier-list">${evalRes.now.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>
-                </div>`
-              : ""
-          }
-          ${
-            evalRes.caution.length
-              ? `<div class="tier-box tier-caution">
-                  <div class="tier-title">🟡 ĐƯA VÀO CÓ ĐIỀU KIỆN / LƯU Ý</div>
-                  <ul class="tier-list">${evalRes.caution.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>
-                </div>`
-              : ""
-          }
-          ${
-            evalRes.later.length
-              ? `<div class="tier-box tier-later">
-                  <div class="tier-title">🟣 NÊN ĐỂ SAU</div>
-                  <ul class="tier-list">${evalRes.later.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>
-                </div>`
-              : ""
-          }
-
-          ${
-            hasKey && profile.screenAllowed
-              ? `<button class="btn btn-primary" style="margin-bottom:8px;" ${aiBusyLesson ? "disabled" : ""} onclick="App.generateLessonFromAdvisor()">
-                  ${aiBusyLesson ? '<span class="spinner-inline"></span> Đang soạn bài 5 bước...' : "✨ Tạo 1 Bài học 5 bước bằng AI cho chủ đề này"}
-                </button>`
-              : ""
-          }
-          ${
-            evalRes.canInjectMoney
-              ? `<button class="btn btn-emerald" onclick="App.injectMoneyLessons()">➕ Thêm 3 bài 'Đồng tiền &amp; Nhân cách'</button>`
-              : `<button class="btn btn-outline" onclick="App.saveTopicForLater()">📌 Lưu vào Kho Tuổi lớn hơn</button>`
-          }
-        </div>`
-          : ""
-      }
-    `;
-  }
-
-  // ---- TAB 4: TÀI KHOẢN & CÀI ĐẶT (Phụ Huynh & CCCD | Kết nối AI | Sao lưu .json) ----
-  function renderParentAccount() {
-    const parent = getActiveParent();
-    const sub = parentSubTabs.account || "parent";
-    const subBar = renderSubTabs("account", [
-      { id: "parent", label: "👤 Phụ Huynh" },
-      { id: "ai", label: "🤖 Kết nối AI" },
-      { id: "backup", label: "💾 Sao lưu" }
-    ]);
-
-    if (sub === "ai") {
-      const hasKey = Boolean((state.geminiApiKey || "").trim());
-      const activeModel = state.geminiModel || "gemini-4-hydrogen";
-      const presetModels = ["gemini-4-hydrogen", "gemini-2.5-pro", "gemini-2.5-flash"];
-      const modelChoices = Array.from(new Set([activeModel, ...presetModels, ...(state.detectedModels || [])]));
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <div class="ai-status-box" style="margin-bottom:0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-              <span class="tag ${hasKey ? "tag-green" : "tag-amber"}">
-                ${hasKey ? "🟢 Đã kết nối AI thật" : "⚪ Chế độ Offline"}
-              </span>
-              <span style="font-size:11.5px; font-weight:700; color:#5b21b6;">Model: ${escapeHtml(activeModel)}</span>
-            </div>
-            <p class="muted" style="font-size:12.5px; margin-bottom:8px;">
-              Dán Gemini API Key từ Google AI Studio để kích hoạt Cố vấn AI, Phân tích cá tính và Tự soạn bài hàng ngày. Key chỉ lưu cục bộ trên trình duyệt máy này.
-            </p>
-            <input type="password" id="geminiKeyInput" value="${escapeHtml(state.geminiApiKey || "")}" placeholder="Dán Gemini API Key (AIza...)" style="margin-bottom:8px;" />
-            <select id="geminiModelSelect" onchange="App.setGeminiModel(this.value)" style="margin-bottom:8px; font-size:13px;">
-              ${modelChoices
-                .map(
-                  (m) =>
-                    `<option value="${escapeHtml(m)}" ${m === activeModel ? "selected" : ""}>${escapeHtml(m)}${m === "gemini-4-hydrogen" ? " (Thinking: High)" : ""}</option>`
-                )
-                .join("")}
-            </select>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" onclick="App.saveGeminiKey()">💾 Lưu API Key</button>
-              ${
-                hasKey
-                  ? `<button class="btn btn-outline btn-sm" onclick="App.testGeminiKey()">🧪 Kiểm tra kết nối</button>
-                     <button class="btn btn-outline btn-sm" onclick="App.detectGeminiModels()">🔄 Dò model</button>
-                     <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.clearGeminiKey()">🗑️ Xóa Key</button>`
-                  : ""
-              }
-            </div>
-            ${aiStatusNote ? `<div class="muted" style="font-size:12px; margin-top:8px; word-break:break-word;">${escapeHtml(aiStatusNote)}</div>` : ""}
-          </div>
-        </div>
-      `;
-    }
-
-    if (sub === "backup") {
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <span class="tag tag-green">💾 Sao lưu &amp; Chuyển dữ liệu</span>
-          <h2>Xuất &amp; Nhập Tiến trình Học (.json)</h2>
-          <p class="muted">Lưu dự phòng hoặc chuyển toàn bộ tài khoản phụ huynh, hồ sơ các bé, điểm số, quà tự chọn và kho bài AI sang điện thoại/máy tính khác (tự lọc bỏ Gemini API Key để bảo mật).</p>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-            <button class="btn btn-emerald btn-sm" onclick="App.exportBackupJson()">📥 Xuất file sao lưu (.json)</button>
-            <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
-              📤 Nhập file sao lưu
-              <input type="file" accept="application/json,.json" style="display:none;" onchange="App.importBackupJson(event)" />
-            </label>
-          </div>
-        </div>
-      `;
-    }
-
-    // Sub-tab: parent account & CCCD
-    const isDefaultCccd = parent.cccd === DEFAULT_CCCD;
-    return `
-      ${renderParentMiniBar()}
-      ${subBar}
-      <div class="card">
-        <span class="tag tag-violet">👤 Tài khoản đang đăng nhập</span>
-        <h2>${escapeHtml(parent.name)}</h2>
-        <p class="muted">Số CCCD khôi phục: <strong>${escapeHtml(maskCccd(parent.cccd))}</strong> • Quản lý <strong>${getParentChildrenRaw(parent.id).length} bé</strong></p>
-        ${
-          isDefaultCccd
-            ? `<div class="quiz-feedback try" style="margin-bottom:10px;">⚠️ Bạn đang dùng số CCCD tạm (12 số 0). Hãy cập nhật <strong>12 số CCCD thật</strong> bên dưới để có thể lấy lại mật khẩu khi quên!</div>`
-            : ""
-        }
-
-        <label class="form-label">Tên Phụ Huynh</label>
-        <input type="text" id="editParentNameInput" value="${escapeHtml(parent.name)}" placeholder="Tên Phụ Huynh" />
-
-        <label class="form-label">Số CCCD (12 chữ số — dùng khi quên mật khẩu)</label>
-        <input type="text" id="editParentCccdInput" maxlength="12" inputmode="numeric" value="${isDefaultCccd ? "" : escapeHtml(parent.cccd)}" placeholder="Nhập đủ 12 chữ số CCCD" />
-
-        <button class="btn btn-emerald btn-sm" onclick="App.updateCurrentParentInfo()">💾 Lưu tên &amp; CCCD</button>
-
-        <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border);">
-          <label class="form-label" style="margin-top:0;">Đổi Mật khẩu (PIN 4 chữ số)</label>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <input type="password" id="newPinInput" maxlength="4" inputmode="numeric" placeholder="Nhập 4 số PIN mới" style="margin-bottom:0;" />
-            <button class="btn btn-primary btn-sm" onclick="App.changeParentPin()">Đổi PIN</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div>
-            <span class="tag tag-blue">👨‍👩‍👧‍👦 Tất cả Tài khoản Phụ Huynh (${state.parents.length})</span>
-            <h2>Quản lý / Chuyển Phụ Huynh</h2>
-          </div>
-          <button class="btn btn-emerald btn-sm" onclick="App.openRegisterNewParent()">➕ Lập tài khoản</button>
-        </div>
-        <p class="muted">Mỗi tài khoản phụ huynh có danh sách con, quà đổi điểm và mật khẩu riêng.</p>
-        ${state.parents
-          .map(
-            (pa) => `
-            <div class="reward-item" style="${pa.id === parent.id ? "border-color:var(--primary); background:var(--primary-soft);" : ""}">
-              <div>
-                <div style="font-weight:700; font-size:13.5px;">👤 ${escapeHtml(pa.name)} ${pa.id === parent.id ? "(Đang dùng)" : ""}</div>
-                <div class="muted" style="font-size:12px;">CCCD: ${escapeHtml(maskCccd(pa.cccd))} • ${getParentChildrenRaw(pa.id).length} bé</div>
-              </div>
-              <div style="display:flex; gap:6px;">
-                ${
-                  pa.id !== parent.id
-                    ? `<button class="btn btn-outline btn-sm" onclick="App.switchToParentLogin('${pa.id}')">Đăng nhập</button>
-                       <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteParentAccount('${pa.id}')">🗑️</button>`
-                    : ""
-                }
-              </div>
-            </div>`
-          )
-          .join("")}
-      </div>
-    `;
-  }
-
+  // ==================== MASTER RENDER ====================
   function render() {
     renderHeader();
     renderBottomNav();
@@ -1912,21 +1985,39 @@
         main.innerHTML = renderChildChooserScreen();
         return;
       }
-      if (state.childTab === "today") {
-        main.innerHTML = renderChildToday();
-      } else if (state.childTab === "roadmap") {
-        main.innerHTML = renderChildRoadmap();
-      } else {
-        main.innerHTML = renderChildRewards();
-      }
-    } else if (!parentUnlocked) {
-      main.innerHTML = renderParentAuthScreen();
-    } else {
-      if (state.parentTab === "overview") main.innerHTML = renderParentOverview();
-      else if (state.parentTab === "kids") main.innerHTML = renderParentKids();
-      else if (state.parentTab === "advisor") main.innerHTML = renderParentAdvisor();
-      else main.innerHTML = renderParentAccount();
+      if (state.childTab === "today") main.innerHTML = renderChildToday();
+      else if (state.childTab === "roadmap") main.innerHTML = renderChildRoadmap();
+      else main.innerHTML = renderChildRewards();
+      return;
     }
+
+    // Mode: Parent
+    if (!parentUnlocked) {
+      main.innerHTML = renderParentAuthScreen();
+      return;
+    }
+
+    if (editingProfileId !== null && draftProfile) {
+      main.innerHTML = `${renderParentMiniBar()}${renderProfileForm()}`;
+      return;
+    }
+
+    if (!selectedParentChildId) {
+      main.innerHTML = parentTopTab === "settings" ? renderParentSettings() : renderParentChildrenDirectory();
+      return;
+    }
+
+    const activeChild = getChildByIdEnriched(selectedParentChildId);
+    if (!activeChild) {
+      selectedParentChildId = null;
+      main.innerHTML = renderParentChildrenDirectory();
+      return;
+    }
+
+    if (parentChildTab === "rewards") main.innerHTML = renderChildWorkspaceRewards(activeChild);
+    else if (parentChildTab === "advisor") main.innerHTML = renderChildWorkspaceAdvisor(activeChild);
+    else if (parentChildTab === "profile") main.innerHTML = renderChildWorkspaceProfile(activeChild);
+    else main.innerHTML = renderChildWorkspaceProgress(activeChild);
   }
 
   // ==================== PUBLIC CONTROLLER ====================
@@ -1935,11 +2026,12 @@
       if (m === "child") {
         parentUnlocked = false;
         parentAuthView = "login";
+        selectedParentChildId = null;
+        parentTopTab = "children";
         pinBuffer = "";
         pinError = false;
         editingProfileId = null;
         draftProfile = null;
-        // Khi quay về Góc Bé, đưa về cổng chọn tên bé để đăng nhập sạch sẽ
         loggedInChildId = null;
         pendingLoginChildId = null;
         unlockedChildIds = {};
@@ -1948,6 +2040,8 @@
       } else {
         loginTargetParentId = state.activeParentId;
         parentAuthView = "login";
+        selectedParentChildId = null;
+        parentTopTab = "children";
         pinBuffer = "";
         pinError = false;
       }
@@ -1959,6 +2053,8 @@
     lockParentMode() {
       parentUnlocked = false;
       parentAuthView = "login";
+      selectedParentChildId = null;
+      parentTopTab = "children";
       loginTargetParentId = state.activeParentId;
       pinBuffer = "";
       pinError = false;
@@ -1982,6 +2078,7 @@
     },
     openRegisterNewParent() {
       parentUnlocked = false;
+      selectedParentChildId = null;
       parentAuthView = "register";
       state.mode = "parent";
       render();
@@ -1989,10 +2086,62 @@
     },
     switchToParentLogin(pid) {
       parentUnlocked = false;
+      selectedParentChildId = null;
       parentAuthView = "login";
       loginTargetParentId = pid;
       pinBuffer = "";
       pinError = false;
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    setParentTopTab(tab) {
+      parentTopTab = tab;
+      selectedParentChildId = null;
+      editingProfileId = null;
+      draftProfile = null;
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    openParentChildWorkspace(childId) {
+      selectedParentChildId = childId;
+      state.activeProfileId = childId;
+      parentChildTab = "progress";
+      parentSubTabs.progress = "today";
+      editingProfileId = null;
+      draftProfile = null;
+      editingRewardId = null;
+      editingOpenQLessonId = null;
+      saveState();
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    backToChildrenList() {
+      selectedParentChildId = null;
+      parentTopTab = "children";
+      editingProfileId = null;
+      draftProfile = null;
+      editingRewardId = null;
+      editingOpenQLessonId = null;
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    setParentChildTab(tab) {
+      parentChildTab = tab;
+      editingRewardId = null;
+      editingOpenQLessonId = null;
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    setParentSubTab(groupKey, subTab) {
+      parentSubTabs[groupKey] = subTab;
+      editingOpenQLessonId = null;
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    goToAiSettings() {
+      selectedParentChildId = null;
+      parentTopTab = "settings";
+      parentSubTabs.settings = "ai";
       render();
       window.scrollTo({ top: 0 });
     },
@@ -2002,26 +2151,11 @@
       const pin = ((document.getElementById("regParentPin") || {}).value || "").trim();
       const pin2 = ((document.getElementById("regParentPinConfirm") || {}).value || "").trim();
 
-      if (!name) {
-        showToast("Vui lòng nhập họ tên Phụ Huynh!");
-        return;
-      }
-      if (!/^\d{12}$/.test(cccd)) {
-        showToast("Số CCCD phải gồm đúng 12 chữ số!");
-        return;
-      }
-      if (state.parents.some((pa) => pa.cccd === cccd)) {
-        showToast("Số CCCD này đã được đăng ký cho một tài khoản khác!");
-        return;
-      }
-      if (!/^\d{4}$/.test(pin)) {
-        showToast("Mật khẩu phải gồm đúng 4 chữ số!");
-        return;
-      }
-      if (pin !== pin2) {
-        showToast("Mật khẩu nhập lại không khớp!");
-        return;
-      }
+      if (!name) return showToast("Vui lòng nhập họ tên Phụ Huynh!");
+      if (!/^\d{12}$/.test(cccd)) return showToast("Số CCCD phải gồm đúng 12 chữ số!");
+      if (state.parents.some((pa) => pa.cccd === cccd)) return showToast("Số CCCD này đã được đăng ký cho tài khoản khác!");
+      if (!/^\d{4}$/.test(pin)) return showToast("Mật khẩu phải gồm đúng 4 chữ số!");
+      if (pin !== pin2) return showToast("Mật khẩu nhập lại không khớp!");
 
       const newParent = {
         id: "parent_" + Date.now(),
@@ -2034,14 +2168,13 @@
       state.parents.push(newParent);
       state.activeParentId = newParent.id;
       loginTargetParentId = newParent.id;
-      state.activeProfileId = null;
+      selectedParentChildId = null;
+      parentTopTab = "children";
       unlockedChildIds = {};
       parentUnlocked = true;
       parentAuthView = "login";
-      state.parentTab = "kids";
-      parentSubTabs.kids = "profiles";
       saveState();
-      showToast(`🎉 Đã tạo tài khoản Phụ Huynh "${name}"! Hãy thêm hồ sơ con của bạn.`);
+      showToast(`🎉 Đã tạo tài khoản Phụ Huynh "${name}"! Hãy bấm ➕ Thêm bé.`);
       render();
       window.scrollTo({ top: 0 });
     },
@@ -2054,29 +2187,16 @@
 
       const parent = state.parents.find((pa) => pa.id === targetId);
       if (!parent) return;
-
-      if (!/^\d{12}$/.test(cccd)) {
-        showToast("Vui lòng nhập đủ 12 chữ số CCCD!");
-        return;
-      }
-      if (parent.cccd !== cccd) {
-        showToast("❌ Số CCCD không khớp với tài khoản này!");
-        return;
-      }
-      if (!/^\d{4}$/.test(newPin)) {
-        showToast("Mật khẩu mới phải gồm đúng 4 chữ số!");
-        return;
-      }
-      if (newPin !== confirmPin) {
-        showToast("Mật khẩu mới nhập lại không khớp!");
-        return;
-      }
+      if (!/^\d{12}$/.test(cccd)) return showToast("Vui lòng nhập đủ 12 chữ số CCCD!");
+      if (parent.cccd !== cccd) return showToast("❌ Số CCCD không khớp với tài khoản này!");
+      if (!/^\d{4}$/.test(newPin)) return showToast("Mật khẩu mới phải gồm đúng 4 chữ số!");
+      if (newPin !== confirmPin) return showToast("Mật khẩu mới nhập lại không khớp!");
 
       parent.pin = newPin;
       state.activeParentId = parent.id;
       loginTargetParentId = parent.id;
-      const owned = getParentChildrenRaw(parent.id);
-      state.activeProfileId = owned.length ? owned[0].id : null;
+      selectedParentChildId = null;
+      parentTopTab = "children";
       parentUnlocked = true;
       parentAuthView = "login";
       saveState();
@@ -2088,18 +2208,9 @@
       const parent = getActiveParent();
       const name = ((document.getElementById("editParentNameInput") || {}).value || "").trim();
       const cccd = ((document.getElementById("editParentCccdInput") || {}).value || "").trim();
-      if (!name) {
-        showToast("Tên Phụ Huynh không được để trống!");
-        return;
-      }
-      if (!/^\d{12}$/.test(cccd)) {
-        showToast("Số CCCD phải gồm đúng 12 chữ số!");
-        return;
-      }
-      if (state.parents.some((pa) => pa.id !== parent.id && pa.cccd === cccd)) {
-        showToast("Số CCCD này đã thuộc về tài khoản phụ huynh khác!");
-        return;
-      }
+      if (!name) return showToast("Tên Phụ Huynh không được để trống!");
+      if (!/^\d{12}$/.test(cccd)) return showToast("Số CCCD phải gồm đúng 12 chữ số!");
+      if (state.parents.some((pa) => pa.id !== parent.id && pa.cccd === cccd)) return showToast("Số CCCD này đã thuộc tài khoản khác!");
       parent.name = name;
       parent.cccd = cccd;
       saveState();
@@ -2124,10 +2235,8 @@
         const target = getLoginTargetParent();
         if (pinBuffer === target.pin) {
           state.activeParentId = target.id;
-          const owned = getParentChildrenRaw(target.id);
-          if (!owned.some((c) => c.id === state.activeProfileId)) {
-            state.activeProfileId = owned.length ? owned[0].id : null;
-          }
+          selectedParentChildId = null;
+          parentTopTab = "children";
           unlockedChildIds = {};
           parentUnlocked = true;
           pinBuffer = "";
@@ -2160,10 +2269,7 @@
     changeParentPin() {
       const el = document.getElementById("newPinInput");
       const val = (el ? el.value : "").trim();
-      if (!/^\d{4}$/.test(val)) {
-        showToast("Mã PIN phải gồm đúng 4 chữ số (0–9)!");
-        return;
-      }
+      if (!/^\d{4}$/.test(val)) return showToast("Mã PIN phải gồm đúng 4 chữ số (0–9)!");
       getActiveParent().pin = val;
       saveState();
       if (el) el.value = "";
@@ -2176,32 +2282,6 @@
       render();
       window.scrollTo({ top: 0 });
     },
-    setParentTab(tab) {
-      state.parentTab = tab;
-      editingProfileId = null;
-      draftProfile = null;
-      saveState();
-      render();
-      window.scrollTo({ top: 0 });
-    },
-    setParentSubTab(mainTab, subTab) {
-      parentSubTabs[mainTab] = subTab;
-      editingProfileId = null;
-      draftProfile = null;
-      render();
-      window.scrollTo({ top: 0 });
-    },
-    goCreateFirstChild() {
-      state.parentTab = "kids";
-      parentSubTabs.kids = "profiles";
-      this.startCreateProfile();
-    },
-    goToAiSettings() {
-      state.parentTab = "account";
-      parentSubTabs.account = "ai";
-      render();
-      window.scrollTo({ top: 0 });
-    },
     setChildLoginParentFilter(pid) {
       childLoginParentFilter = pid || "ALL";
       render();
@@ -2209,8 +2289,7 @@
     chooseChildToLogin(childId) {
       const raw = state.profiles.find((c) => c.id === childId);
       if (!raw) return;
-      const ownerId = raw.ownerParentId || state.parents[0].id;
-      state.activeParentId = ownerId;
+      state.activeParentId = raw.ownerParentId || state.parents[0].id;
       state.activeProfileId = raw.id;
       state.childTab = "today";
       childPinBuffer = "";
@@ -2289,17 +2368,6 @@
     lockChildAccount() {
       this.logoutChildAccount();
     },
-    selectProfile(id) {
-      if (state.activeProfileId !== id) {
-        if (state.mode === "child") unlockedChildIds = {};
-        state.lastEvaluation = null;
-      }
-      childPinBuffer = "";
-      childPinError = false;
-      state.activeProfileId = id;
-      saveState();
-      render();
-    },
     startCreateProfile() {
       editingProfileId = "NEW";
       draftProfile = {
@@ -2363,28 +2431,21 @@
     saveProfileForm() {
       if (!draftProfile) return;
       const name = (draftProfile.name || "").trim();
-      if (!name) {
-        showToast("Vui lòng nhập tên hoặc biệt danh của bé!");
-        return;
-      }
-      if (!draftProfile.dob) {
-        showToast("Vui lòng chọn ngày tháng năm sinh của bé!");
-        return;
-      }
+      if (!name) return showToast("Vui lòng nhập tên hoặc biệt danh của bé!");
+      if (!draftProfile.dob) return showToast("Vui lòng chọn ngày tháng năm sinh của bé!");
       const rawPin = (draftProfile.pin || "").trim();
-      if (rawPin && !/^\d{4}$/.test(rawPin)) {
-        showToast("Mật khẩu riêng của bé phải gồm đúng 4 chữ số (hoặc để trống)!");
-        return;
-      }
+      if (rawPin && !/^\d{4}$/.test(rawPin)) return showToast("Mật khẩu riêng của bé phải gồm đúng 4 chữ số (hoặc để trống)!");
+
       draftProfile.pin = rawPin;
       draftProfile.name = name;
       draftProfile.ownerParentId = draftProfile.ownerParentId || getActiveParent().id;
 
       if (editingProfileId === "NEW") {
         state.profiles.push({ ...draftProfile });
-        state.byProfile[draftProfile.id] = defaultProfileState();
-        state.activeProfileId = draftProfile.id;
-        showToast(`🎉 Đã tạo hồ sơ cho ${name} và tự xếp lộ trình!`);
+        state.byProfile[draftProfile.id] = defaultProfileState(AppData.rewards);
+        selectedParentChildId = draftProfile.id;
+        parentChildTab = "progress";
+        showToast(`🎉 Đã tạo hồ sơ cho ${name} và mở không gian quản lý!`);
       } else {
         const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
         if (idx >= 0) state.profiles[idx] = { ...draftProfile };
@@ -2406,28 +2467,10 @@
     deleteProfile(id) {
       state.profiles = state.profiles.filter((p) => p.id !== id);
       delete state.byProfile[id];
-      const remaining = getParentChildrenRaw();
-      if (state.activeProfileId === id) {
-        state.activeProfileId = remaining.length ? remaining[0].id : null;
-      }
+      if (selectedParentChildId === id) selectedParentChildId = null;
+      if (loggedInChildId === id) loggedInChildId = null;
       saveState();
       showToast("🗑️ Đã xóa hồ sơ bé.");
-      render();
-    },
-    toggleDayType() {
-      const autoType = getLiveDateTimeInfo().autoDayType;
-      if (!state.dayTypeMode || state.dayTypeMode === "auto") {
-        state.dayTypeMode = autoType === "weekday" ? "weekend" : "weekday";
-        showToast(
-          state.dayTypeMode === "weekend"
-            ? "🌞 Đã chuyển tạm sang thời lượng Nghỉ lễ / Cuối tuần!"
-            : "📅 Đã chuyển tạm sang thời lượng Ngày thường!"
-        );
-      } else {
-        state.dayTypeMode = "auto";
-        showToast("🕒 Đã bật chế độ Tự động chọn thời lượng theo lịch tuần!");
-      }
-      saveState();
       render();
     },
     setStep(stepIdx) {
@@ -2466,18 +2509,15 @@
       const pState = getPState();
       if (pState.quizSubmitted[lessonId]) return;
       const lesson = getAvailableLessons().find((l) => l.id === lessonId);
-      const allAnswered = lesson.quiz.every((_, idx) => pState.quizAnswers[`${lessonId}_q${idx}`] !== undefined);
-      if (!allAnswered) {
-        showToast("Con hãy chọn đủ đáp án cho tất cả các câu trước khi nộp nhé!");
-        return;
-      }
+      const allAnswered = lesson.quiz.every((_, idx) => pState.quizAnswers[`${lesson.id}_q${idx}`] !== undefined);
+      if (!allAnswered) return showToast("Con hãy chọn đủ đáp án cho tất cả các câu trước khi nộp nhé!");
 
-      const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0 };
+      const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
       let correctCount = 0;
       let earnedTotal = 0;
 
       lesson.quiz.forEach((qObj, qIdx) => {
-        const chosenIdx = pState.quizAnswers[`${lessonId}_q${qIdx}`];
+        const chosenIdx = pState.quizAnswers[`${lesson.id}_q${qIdx}`];
         const opt = qObj.options[chosenIdx];
         pState.quizAttempts += 1;
         earned.attempts += 1;
@@ -2499,6 +2539,134 @@
       showToast(`Đã nộp bài! Con đúng ${correctCount}/${lesson.quiz.length} câu (+${earnedTotal} điểm)!`);
       render();
     },
+    async analyzeQuizRebuttal(lessonId, qIdx) {
+      const ansKey = `${lessonId}_q${qIdx}`;
+      const inputEl = document.getElementById(`rebuttalInput_${ansKey}`);
+      const text = (inputEl ? inputEl.value : "").trim();
+      if (!text) return showToast("Con hãy viết lý lẽ phản biện của mình trước khi bấm Phân tích nhé!");
+
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      const lesson = getAvailableLessons(profile, pState).find((l) => l.id === lessonId);
+      if (!lesson || !lesson.quiz[qIdx]) return;
+
+      const qObj = lesson.quiz[qIdx];
+      const chosenIdx = pState.quizAnswers[ansKey];
+      const chosenOpt = qObj.options[chosenIdx];
+      const bestOpt = qObj.options.find((o) => o.best) || qObj.options[0];
+
+      const payload = {
+        lessonTitle: lesson.title,
+        questionText: qObj.q,
+        chosenText: chosenOpt ? chosenOpt.text : "",
+        bestText: bestOpt ? bestOpt.text : "",
+        originalFeedback: chosenOpt ? chosenOpt.feedback : "",
+        rebuttalText: text
+      };
+
+      pState.quizRebuttals = pState.quizRebuttals || {};
+      pState.quizRebuttals[ansKey] = {
+        lessonId,
+        qIdx,
+        dayLabel: lesson.dayLabel,
+        lessonTitle: lesson.title,
+        questionText: qObj.q,
+        chosenText: payload.chosenText,
+        bestText: payload.bestText,
+        category: qObj.category || "curiosity",
+        points: qObj.points || 15,
+        text,
+        aiExplanation: "",
+        isAi: false,
+        childDecision: null,
+        parentDecision: null,
+        parentNote: "",
+        bonusAwarded: false,
+        createdAt: getTodayStr()
+      };
+
+      aiBusyRebuttalKey = ansKey;
+      render();
+
+      try {
+        if ((state.geminiApiKey || "").trim()) {
+          const reply = await Advisor.analyzeQuizRebuttalWithAI(state.geminiApiKey, payload, profile, state.geminiModel);
+          pState.quizRebuttals[ansKey].aiExplanation = reply;
+          pState.quizRebuttals[ansKey].isAi = true;
+        } else {
+          pState.quizRebuttals[ansKey].aiExplanation = Advisor.analyzeQuizRebuttalOffline(payload, profile);
+          pState.quizRebuttals[ansKey].isAi = false;
+        }
+      } catch (err) {
+        pState.quizRebuttals[ansKey].aiExplanation = Advisor.analyzeQuizRebuttalOffline(payload, profile);
+        pState.quizRebuttals[ansKey].isAi = false;
+        showToast("Không gọi được AI trực tuyến — đã phân tích bằng chế độ Offline.");
+      } finally {
+        aiBusyRebuttalKey = null;
+        saveState();
+        render();
+      }
+    },
+    decideQuizRebuttal(lessonId, qIdx, decision) {
+      const ansKey = `${lessonId}_q${qIdx}`;
+      const pState = getPState();
+      const reb = (pState.quizRebuttals || {})[ansKey];
+      if (!reb) return;
+      reb.childDecision = decision;
+      if (decision === "disagree") {
+        reb.parentDecision = "pending";
+        showToast("💬 Tuyệt vời! Hãy ra nói chuyện với Bố/Mẹ về câu hỏi này nhé!");
+      } else {
+        reb.parentDecision = null;
+        showToast("🌟 Khen con biết lắng nghe lý lẽ và tư duy cởi mở!");
+      }
+      saveState();
+      render();
+    },
+    resolveQuizRebuttal(lessonId, qIdx, decision) {
+      const ansKey = `${lessonId}_q${qIdx}`;
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      const reb = (pState.quizRebuttals || {})[ansKey];
+      if (!reb) return;
+
+      const noteEl = document.getElementById(`parentRebNote_${ansKey}`);
+      if (noteEl) reb.parentNote = noteEl.value.trim();
+
+      const cat = reb.category || "curiosity";
+      const pts = reb.points || 15;
+      pState.lessonEarned = pState.lessonEarned || {};
+      const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
+
+      if (decision === "approved") {
+        if (!reb.bonusAwarded) {
+          pState.scores[cat] = (pState.scores[cat] || 0) + pts;
+          pState.rebuttalStars = (pState.rebuttalStars || 0) + 1;
+          earned[cat] = (earned[cat] || 0) + pts;
+          earned.rebuttalStars = (earned.rebuttalStars || 0) + 1;
+          reb.bonusAwarded = true;
+        }
+        reb.parentDecision = "approved";
+        pState.lessonEarned[lessonId] = earned;
+        showToast(`⭐ Đã đồng ý với ${profile.name}! Cộng +${pts} điểm & 1 Sao thưởng phản biện!`);
+      } else {
+        if (reb.bonusAwarded) {
+          pState.scores[cat] = Math.max(0, (pState.scores[cat] || 0) - pts);
+          pState.rebuttalStars = Math.max(0, (pState.rebuttalStars || 0) - 1);
+          earned[cat] = Math.max(0, (earned[cat] || 0) - pts);
+          earned.rebuttalStars = Math.max(0, (earned.rebuttalStars || 0) - 1);
+          reb.bonusAwarded = false;
+        }
+        reb.parentDecision = "rejected";
+        pState.lessonEarned[lessonId] = earned;
+        showToast("📘 Đã ghi nhận quyết định giữ nguyên đáp án bài học.");
+      }
+
+      saveState();
+      render();
+    },
     saveOpenAnswer(lessonId) {
       const val = document.getElementById("openAnswerInput").value.trim();
       const pState = getPState();
@@ -2511,7 +2679,7 @@
       if (!pState.completedLessons.includes(lessonId)) {
         pState.completedLessons.push(lessonId);
         pState.daysElapsed += 1;
-        const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0 };
+        const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
         pState.scores.curiosity += 5;
         pState.scores.empathy += 5;
         pState.scores.kindness += 10;
@@ -2537,8 +2705,10 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     resetLesson(lessonId) {
-      const pState = getPState();
-      const lessons = getAvailableLessons();
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      const lessons = getAvailableLessons(profile, pState);
       const lesson = lessons.find((l) => l.id === lessonId);
       if (!lesson) return;
 
@@ -2549,6 +2719,7 @@
         pState.scores.kindness = Math.max(0, pState.scores.kindness - (earned.kindness || 0));
         pState.quizAttempts = Math.max(0, pState.quizAttempts - (earned.attempts || 0));
         pState.quizBestCount = Math.max(0, pState.quizBestCount - (earned.bestCount || 0));
+        pState.rebuttalStars = Math.max(0, (pState.rebuttalStars || 0) - (earned.rebuttalStars || 0));
         delete pState.lessonEarned[lessonId];
       }
       if (pState.completedLessons.includes(lessonId)) {
@@ -2556,7 +2727,11 @@
         pState.daysElapsed = Math.max(1, pState.daysElapsed - 1);
       }
       delete pState.quizSubmitted[lessonId];
-      lesson.quiz.forEach((_, idx) => delete pState.quizAnswers[`${lessonId}_q${idx}`]);
+      lesson.quiz.forEach((_, idx) => {
+        const k = `${lessonId}_q${idx}`;
+        delete pState.quizAnswers[k];
+        if (pState.quizRebuttals) delete pState.quizRebuttals[k];
+      });
       delete pState.openAnswers[lessonId];
       delete pState.parentRatings[lessonId];
       if (pState.lastCompletedLessonId === lessonId) {
@@ -2580,17 +2755,20 @@
     resetEntireProfile() {
       const profile = getProfile();
       if (!profile) return;
-      const keepMoney = getPState().moneySeriesAdded;
-      const fresh = defaultProfileState();
-      fresh.moneySeriesAdded = keepMoney;
+      const old = getPState(profile.id);
+      const fresh = defaultProfileState(old.customRewards);
+      fresh.moneySeriesAdded = old.moneySeriesAdded;
+      fresh.customOpenQuestions = old.customOpenQuestions || {};
       state.byProfile[profile.id] = fresh;
       saveState();
       showToast(`🗑️ Đã đưa toàn bộ hồ sơ ${profile.name} về 0 điểm và Ngày 1!`);
       render();
     },
     redeemReward(rewardId) {
-      const pState = getPState();
-      const rw = getActiveRewards().find((r) => r.id === rewardId);
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      const rw = getActiveRewards(profile.id).find((r) => r.id === rewardId);
       if (!rw || getTotalPoints(pState) < rw.cost) return;
       pState.spentPoints = (pState.spentPoints || 0) + rw.cost;
       pState.redeemedRewards.unshift({
@@ -2612,7 +2790,9 @@
       if (cEl) cEl.value = cVal;
     },
     startEditReward(rewardId) {
-      const rw = getActiveRewards().find((r) => r.id === rewardId);
+      const profile = getProfile();
+      if (!profile) return;
+      const rw = getActiveRewards(profile.id).find((r) => r.id === rewardId);
       if (!rw) return;
       editingRewardId = rewardId;
       draftRewardIcon = rw.icon || "🎁";
@@ -2631,29 +2811,26 @@
       render();
     },
     saveCustomReward() {
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
       const tEl = document.getElementById("rewardTitleInput");
       const cEl = document.getElementById("rewardCostInput");
       const title = (tEl ? tEl.value : "").trim();
       const cost = parseInt(cEl ? cEl.value : "", 10);
-      if (!title) {
-        showToast("Vui lòng nhập tên phần quà!");
-        return;
-      }
-      if (!cost || cost < 5) {
-        showToast("Vui lòng nhập số điểm hợp lệ (từ 5 điểm trở lên)!");
-        return;
-      }
-      const parent = getActiveParent();
-      if (!Array.isArray(parent.customRewards) || !parent.customRewards.length) {
-        parent.customRewards = AppData.rewards.map((r) => ({ ...r }));
+      if (!title) return showToast("Vui lòng nhập tên phần quà!");
+      if (!cost || cost < 5) return showToast("Vui lòng nhập số điểm hợp lệ (từ 5 điểm trở lên)!");
+
+      if (!Array.isArray(pState.customRewards) || !pState.customRewards.length) {
+        pState.customRewards = AppData.rewards.map((r) => ({ ...r }));
       }
       if (editingRewardId) {
-        const idx = parent.customRewards.findIndex((r) => r.id === editingRewardId);
-        if (idx >= 0) parent.customRewards[idx] = { id: editingRewardId, title, cost, icon: draftRewardIcon || "🎁" };
-        showToast("✅ Đã cập nhật phần quà!");
+        const idx = pState.customRewards.findIndex((r) => r.id === editingRewardId);
+        if (idx >= 0) pState.customRewards[idx] = { id: editingRewardId, title, cost, icon: draftRewardIcon || "🎁" };
+        showToast(`✅ Đã cập nhật phần quà cho ${profile.name}!`);
       } else {
-        parent.customRewards.push({ id: "rw_" + Date.now(), title, cost, icon: draftRewardIcon || "🎁" });
-        showToast("🎁 Đã thêm phần quà mới!");
+        pState.customRewards.push({ id: "rw_" + Date.now(), title, cost, icon: draftRewardIcon || "🎁" });
+        showToast(`🎁 Đã thêm phần quà riêng cho ${profile.name}!`);
       }
       editingRewardId = null;
       draftRewardIcon = "🎁";
@@ -2661,23 +2838,26 @@
       render();
     },
     deleteReward(rewardId) {
-      const parent = getActiveParent();
-      if (!Array.isArray(parent.customRewards) || parent.customRewards.length <= 1) {
-        showToast("Cần giữ lại ít nhất 1 phần quà!");
-        return;
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      if (!Array.isArray(pState.customRewards) || pState.customRewards.length <= 1) {
+        return showToast("Cần giữ lại ít nhất 1 phần quà!");
       }
-      parent.customRewards = parent.customRewards.filter((r) => r.id !== rewardId);
+      pState.customRewards = pState.customRewards.filter((r) => r.id !== rewardId);
       if (editingRewardId === rewardId) editingRewardId = null;
       saveState();
       showToast("🗑️ Đã xóa phần quà.");
       render();
     },
     resetDefaultRewards() {
-      getActiveParent().customRewards = AppData.rewards.map((r) => ({ ...r }));
+      const profile = getProfile();
+      if (!profile) return;
+      getPState(profile.id).customRewards = AppData.rewards.map((r) => ({ ...r }));
       editingRewardId = null;
       draftRewardIcon = "🎁";
       saveState();
-      showToast("🔄 Đã khôi phục 4 phần quà mặc định!");
+      showToast(`🔄 Đã khôi phục 4 quà mặc định cho ${profile.name}!`);
       render();
     },
     simulateTwoWeeks() {
@@ -2713,15 +2893,9 @@
       showToast("Đã lưu ghi chú đánh giá định kỳ 2 tuần!");
       render();
     },
-    goToAdvisor() {
-      state.parentTab = "advisor";
-      parentSubTabs.advisor = "ask";
-      saveState();
-      render();
-      window.scrollTo({ top: 0 });
-    },
     fillTopicSample(text) {
-      state.lastTopicInput = text;
+      const pState = getPState();
+      pState.lastTopicInput = text;
       const el = document.getElementById("topicProposalInput");
       if (el) el.value = text;
       this.evaluateTopicInput();
@@ -2729,10 +2903,7 @@
     saveGeminiKey() {
       const el = document.getElementById("geminiKeyInput");
       const val = (el ? el.value : "").trim();
-      if (!val) {
-        showToast("Vui lòng dán Gemini API Key trước khi lưu!");
-        return;
-      }
+      if (!val) return showToast("Vui lòng dán Gemini API Key trước khi lưu!");
       state.geminiApiKey = val;
       aiStatusNote = "Đã lưu API Key cục bộ trên trình duyệt máy này.";
       saveState();
@@ -2754,10 +2925,7 @@
     async detectGeminiModels() {
       const el = document.getElementById("geminiKeyInput");
       const key = ((el ? el.value : "") || state.geminiApiKey || "").trim();
-      if (!key) {
-        showToast("Chưa có Gemini API Key!");
-        return;
-      }
+      if (!key) return showToast("Chưa có Gemini API Key!");
       state.geminiApiKey = key;
       aiStatusNote = "⏳ Đang dò danh sách model khả dụng...";
       render();
@@ -2784,10 +2952,7 @@
     async testGeminiKey() {
       const el = document.getElementById("geminiKeyInput");
       const key = ((el ? el.value : "") || state.geminiApiKey || "").trim();
-      if (!key) {
-        showToast("Chưa có Gemini API Key!");
-        return;
-      }
+      if (!key) return showToast("Chưa có Gemini API Key!");
       state.geminiApiKey = key;
       saveState();
       const model = state.geminiModel || "gemini-4-hydrogen";
@@ -2818,7 +2983,7 @@
     },
     async analyzeProfilePersonality(profileId) {
       if (!state.geminiApiKey) {
-        showToast("🔑 Hãy dán Gemini API Key trong ⚙️ Tài Khoản → 🤖 Kết nối AI trước nhé!");
+        showToast("🔑 Hãy dán Gemini API Key trong ⚙️ Cài Đặt → 🤖 Kết nối AI trước nhé!");
         this.goToAiSettings();
         return;
       }
@@ -2843,7 +3008,7 @@
     },
     async generateDailyBankLesson() {
       if (!state.geminiApiKey) {
-        showToast("🔑 Hãy dán Gemini API Key trong ⚙️ Tài Khoản → 🤖 Kết nối AI trước nhé!");
+        showToast("🔑 Hãy dán Gemini API Key trong ⚙️ Cài Đặt → 🤖 Kết nối AI trước nhé!");
         this.goToAiSettings();
         return;
       }
@@ -2899,22 +3064,23 @@
       render();
     },
     async evaluateTopicInput() {
-      const el = document.getElementById("topicProposalInput");
-      const val = el ? el.value : state.lastTopicInput;
-      state.lastTopicInput = val;
       const profile = getProfile();
       if (!profile) return;
+      const pState = getPState(profile.id);
+      const el = document.getElementById("topicProposalInput");
+      const val = el ? el.value : pState.lastTopicInput;
+      pState.lastTopicInput = val;
 
       if ((state.geminiApiKey || "").trim()) {
         aiBusyEval = true;
         render();
         try {
-          state.lastEvaluation = await Advisor.evaluateTopicWithAI(state.geminiApiKey, val, profile, getPState(), state.geminiModel);
+          pState.lastEvaluation = await Advisor.evaluateTopicWithAI(state.geminiApiKey, val, profile, pState, state.geminiModel);
           aiStatusNote = `✅ Đã phân tích bằng ${state.geminiModel || "gemini-4-hydrogen"}.`;
           showToast("🤖 Đã phân tích chủ đề bằng AI thật!");
         } catch (err) {
           aiStatusNote = `⚠️ Lỗi AI (${err.message}) — đã dùng bản Offline.`;
-          state.lastEvaluation = Advisor.evaluateTopic(val, profile, getPState());
+          pState.lastEvaluation = Advisor.evaluateTopic(val, profile, pState);
           showToast("Lỗi gọi Gemini API — chuyển sang chế độ Offline.");
         } finally {
           aiBusyEval = false;
@@ -2924,7 +3090,7 @@
         return;
       }
 
-      state.lastEvaluation = Advisor.evaluateTopic(val, profile, getPState());
+      pState.lastEvaluation = Advisor.evaluateTopic(val, profile, pState);
       saveState();
       render();
     },
@@ -2932,8 +3098,8 @@
       if (!state.geminiApiKey || aiBusyLesson) return;
       const profile = getProfile();
       if (!profile) return;
-      const pState = getPState();
-      const topic = state.lastTopicInput || (state.lastEvaluation && state.lastEvaluation.topicTitle) || "";
+      const pState = getPState(profile.id);
+      const topic = pState.lastTopicInput || (pState.lastEvaluation && pState.lastEvaluation.topicTitle) || "";
       if (!topic.trim()) return;
 
       aiBusyLesson = true;
@@ -2955,32 +3121,23 @@
         render();
       }
     },
-    deleteAiLesson(lessonId) {
-      const pState = getPState();
-      pState.aiLessons = (pState.aiLessons || []).filter((l) => l.id !== lessonId);
-      if (pState.currentLessonId === lessonId) {
-        pState.currentLessonId = null;
-        pState.currentStep = 0;
-      }
-      saveState();
-      showToast("🗑️ Đã xóa bài học AI.");
-      render();
-    },
     injectMoneyLessons() {
-      const pState = getPState();
+      const profile = getProfile();
+      if (!profile) return;
+      const pState = getPState(profile.id);
       pState.moneySeriesAdded = true;
-      state.lastEvaluation = Advisor.evaluateTopic(state.lastTopicInput, getProfile(), pState);
+      pState.lastEvaluation = Advisor.evaluateTopic(pState.lastTopicInput, profile, pState);
       saveState();
-      showToast("🎉 Đã thêm 3 bài 'Đồng tiền & Nhân cách' vào Lộ trình!");
+      showToast(`🎉 Đã thêm 3 bài 'Đồng tiền & Nhân cách' vào Lộ trình của ${profile.name}!`);
       render();
     },
     saveTopicForLater() {
       const pState = getPState();
-      if (state.lastTopicInput && !pState.savedFutureTopics.includes(state.lastTopicInput)) {
-        pState.savedFutureTopics.push(state.lastTopicInput);
+      if (pState.lastTopicInput && !pState.savedFutureTopics.includes(pState.lastTopicInput)) {
+        pState.savedFutureTopics.push(pState.lastTopicInput);
       }
       saveState();
-      showToast("📌 Đã lưu chủ đề vào Kho Tuổi lớn hơn!");
+      showToast("📌 Đã lưu chủ đề vào Kho Tuổi lớn hơn của bé!");
       render();
     },
     rateOpenQuestion(lessonId, stars) {
@@ -3015,14 +3172,8 @@
       const openQuestion = (textEl ? textEl.value : "").trim();
       const parentRubric = (rubEl ? rubEl.value : "").trim();
 
-      if (!lessonId) {
-        showToast("Vui lòng chọn ngày/bài học trong tiến trình!");
-        return;
-      }
-      if (!openQuestion) {
-        showToast("Vui lòng nhập nội dung câu hỏi mở!");
-        return;
-      }
+      if (!lessonId) return showToast("Vui lòng chọn ngày/bài học trong tiến trình!");
+      if (!openQuestion) return showToast("Vui lòng nhập nội dung câu hỏi mở!");
 
       const pState = getPState();
       pState.customOpenQuestions = pState.customOpenQuestions || {};
@@ -3033,7 +3184,7 @@
       };
       editingOpenQLessonId = null;
       saveState();
-      showToast("✅ Đã lưu câu hỏi mở vào ngày đã chọn trong tiến trình!");
+      showToast("✅ Đã lưu câu hỏi mở vào ngày đã chọn!");
       render();
     },
     deleteCustomOpenQuestion(lessonId) {
@@ -3043,7 +3194,7 @@
       }
       if (editingOpenQLessonId === lessonId) editingOpenQLessonId = null;
       saveState();
-      showToast("🔄 Đã xóa câu hỏi tùy chỉnh / khôi phục mặc định của ngày này!");
+      showToast("🔄 Đã xóa câu hỏi tùy chỉnh / khôi phục mặc định!");
       render();
     },
     exportBackupJson() {
@@ -3053,7 +3204,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `la-ban-truong-thanh-backup-${getTodayStr()}.json`;
+      a.download = `hanh-tinh-to-mo-backup-${getTodayStr()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -3068,8 +3219,7 @@
         try {
           const parsed = JSON.parse(e.target.result);
           if (!parsed || !Array.isArray(parsed.profiles) || !parsed.byProfile) {
-            showToast("❌ File sao lưu không đúng định dạng!");
-            return;
+            return showToast("❌ File sao lưu không đúng định dạng!");
           }
           const existingKey = state.geminiApiKey || "";
           const existingModel = state.geminiModel || "gemini-4-hydrogen";
@@ -3086,9 +3236,11 @@
           }
           state.profiles.forEach((pr) => {
             if (!pr.ownerParentId) pr.ownerParentId = state.parents[0].id;
-          });
-          Object.keys(state.byProfile).forEach((k) => {
-            state.byProfile[k] = ensureProfileShape(state.byProfile[k]);
+            const owner = state.parents.find((pa) => pa.id === pr.ownerParentId) || state.parents[0];
+            state.byProfile[pr.id] = ensureProfileShape(
+              state.byProfile[pr.id] || {},
+              owner ? owner.customRewards : AppData.rewards
+            );
           });
           saveState();
           showToast("✅ Đã khôi phục toàn bộ dữ liệu thành công!");
@@ -3103,17 +3255,11 @@
 
   window.addEventListener("keydown", function (e) {
     if (state.mode === "parent" && !parentUnlocked && parentAuthView === "login") {
-      if (/^\d$/.test(e.key)) {
-        window.App.pressPinKey(e.key);
-      } else if (e.key === "Backspace") {
-        window.App.backspacePin();
-      }
+      if (/^\d$/.test(e.key)) window.App.pressPinKey(e.key);
+      else if (e.key === "Backspace") window.App.backspacePin();
     } else if (state.mode === "child" && pendingLoginChildId) {
-      if (/^\d$/.test(e.key)) {
-        window.App.pressChildPinKey(e.key);
-      } else if (e.key === "Backspace") {
-        window.App.backspaceChildPin();
-      }
+      if (/^\d$/.test(e.key)) window.App.pressChildPinKey(e.key);
+      else if (e.key === "Backspace") window.App.backspaceChildPin();
     }
   });
 
