@@ -19,7 +19,7 @@
   let parentSubTabs = {
     progress: "today",   // "today" | "rebuttals" | "openq"
     advisor: "ask",      // "ask" | "bank" | "saved"
-    settings: "parent"   // "parent" | "ai" | "backup" | "durations"
+    settings: "parent"   // "parent" | "sync" | "ai" | "durations"
   };
 
   // Phiên đăng nhập của các bé ở Góc Bé
@@ -38,8 +38,26 @@
   let aiBusyPersonalityId = null;
   let aiBusyRebuttalKey = null;
   let aiStatusNote = "";
+  let syncBusy = false;
+  let syncStatusNote = "";
+  let syncPushTimer = null;
+  const DEVICE_ID_KEY = "hanh_tinh_to_mo_device_id";
+  const DEVICE_ID = (() => {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id = "dev_" + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return "dev_local";
+    }
+  })();
   let editingProfileId = null; // null | "NEW" | "<childId>"
   let draftProfile = null;
+  let draftDobParts = null; // { year, month, day, dirty }
+  let pendingConfirmModal = null;
   let editingRewardId = null;
   let draftRewardIcon = "🎁";
   let editingOpenQLessonId = null;
@@ -113,7 +131,10 @@
       adaptiveSetting: "normal",
       lastCompletedDate: null,
       lastCompletedLessonId: null,
-      dailyUnlockOverride: false
+      dailyUnlockOverride: false,
+      lessonLogs: [],
+      updatedAt: 0,
+      lastResetAt: 0
     };
   }
 
@@ -141,7 +162,22 @@
       savedFutureTopics: p.savedFutureTopics || [],
       lastTopicInput: p.lastTopicInput !== undefined ? p.lastTopicInput : DEFAULT_TOPIC_HINT,
       lastEvaluation: p.lastEvaluation || null,
-      aiLessons: p.aiLessons || []
+      aiLessons: p.aiLessons || [],
+      lessonLogs: Array.isArray(p.lessonLogs) ? p.lessonLogs : [],
+      updatedAt: Number(p.updatedAt || 0),
+      lastResetAt: Number(p.lastResetAt || 0)
+    };
+  }
+
+  function defaultCloudSyncConfig() {
+    return {
+      enabled: false,
+      firebaseUrl: "",
+      familyCode: "GIADINH-2026",
+      authToken: "",
+      lastSyncAt: "",
+      lastSyncStatus: "",
+      pendingPush: false
     };
   }
 
@@ -206,6 +242,12 @@
           parsed.geminiModel = parsed.geminiModel || "gemini-4-hydrogen";
           parsed.detectedModels = Array.isArray(parsed.detectedModels) ? parsed.detectedModels : [];
           parsed.sharedLessonBank = Array.isArray(parsed.sharedLessonBank) ? parsed.sharedLessonBank : [];
+          parsed.cloudSync = { ...defaultCloudSyncConfig(), ...(parsed.cloudSync || {}) };
+          parsed.deletedIds = {
+            parents: Array.isArray(parsed.deletedIds && parsed.deletedIds.parents) ? parsed.deletedIds.parents : [],
+            profiles: Array.isArray(parsed.deletedIds && parsed.deletedIds.profiles) ? parsed.deletedIds.profiles : []
+          };
+          parsed.updatedAt = Number(parsed.updatedAt || 0);
           return parsed;
         }
       }
@@ -230,6 +272,9 @@
       geminiModel: "gemini-4-hydrogen",
       detectedModels: [],
       sharedLessonBank: [],
+      cloudSync: defaultCloudSyncConfig(),
+      deletedIds: { parents: [], profiles: [] },
+      updatedAt: 0,
       parents: [defParent],
       profiles: initialProfiles,
       byProfile
@@ -239,10 +284,117 @@
   let state = loadState();
   loginTargetParentId = state.activeParentId;
 
-  function saveState() {
+  function saveState(opts) {
+    const syncCloud = opts && opts.syncCloud;
+    const immediate = opts && opts.immediate;
+    const notifyPush = opts && opts.notifyPush;
+    const touchedChildId = opts && opts.childId;
+
+    if (syncCloud) {
+      const now = Date.now();
+      state.updatedAt = now;
+      if (touchedChildId && state.byProfile[touchedChildId]) {
+        state.byProfile[touchedChildId].updatedAt = now;
+      } else {
+        const active = getProfile();
+        if (active && state.byProfile[active.id]) {
+          state.byProfile[active.id].updatedAt = now;
+        }
+      }
+    }
+
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {}
+
+    if (syncCloud && state.cloudSync && state.cloudSync.enabled && window.CloudSync) {
+      scheduleCloudPush({ immediate: Boolean(immediate), notifyPush: Boolean(notifyPush) });
+    }
+  }
+
+  function formatSyncClock() {
+    const dt = getLiveDateTimeInfo();
+    return `${dt.timeLabel} (${dt.dateLabel})`;
+  }
+
+  function isCloudSyncReady() {
+    return Boolean(
+      window.CloudSync &&
+        state.cloudSync &&
+        state.cloudSync.enabled &&
+        state.cloudSync.firebaseUrl &&
+        state.cloudSync.familyCode
+    );
+  }
+
+  function scheduleCloudPush(opts) {
+    const immediate = opts && opts.immediate;
+    const notifyPush = opts && opts.notifyPush;
+    clearTimeout(syncPushTimer);
+    if (immediate) {
+      performCloudSync({ pushAfterMerge: true, silent: !notifyPush, pushToast: notifyPush });
+    } else {
+      syncPushTimer = setTimeout(() => {
+        performCloudSync({ pushAfterMerge: true, silent: true, pushToast: false });
+      }, 650);
+    }
+  }
+
+  async function performCloudSync(opts) {
+    if (!isCloudSyncReady() || syncBusy) return { ok: false };
+    const pushAfterMerge = Boolean(opts && opts.pushAfterMerge);
+    const silent = Boolean(opts && opts.silent);
+    const pushToast = Boolean(opts && opts.pushToast);
+
+    syncBusy = true;
+    if (!silent) render();
+
+    try {
+      // 1. Tải dữ liệu mới nhất từ server & ghép thông minh (tránh ghi đè giữa 2 máy)
+      const pullRes = await CloudSync.pull(state.cloudSync);
+      if (!pullRes.ok) {
+        if (pushAfterMerge) state.cloudSync.pendingPush = true;
+        state.cloudSync.lastSyncStatus = `Lỗi tải server: ${pullRes.error}`;
+        saveState();
+        if (!silent) showToast(`⚠️ Chưa kết nối được server (${pullRes.error}). Dữ liệu đã lưu trên máy!`);
+        return { ok: false, error: pullRes.error };
+      }
+
+      if (pullRes.data && typeof pullRes.data === "object") {
+        state = CloudSync.mergeCloudIntoLocal(state, pullRes.data, ensureProfileShape);
+      }
+
+      const shouldPush = pushAfterMerge || Boolean(state.cloudSync.pendingPush) || !pullRes.data;
+      if (shouldPush) {
+        const pushRes = await CloudSync.push(state.cloudSync, state, DEVICE_ID);
+        if (!pushRes.ok) {
+          state.cloudSync.pendingPush = true;
+          state.cloudSync.lastSyncStatus = `Lỗi đẩy server: ${pushRes.error}`;
+          saveState();
+          if (!silent || pushToast) showToast("⚠️ Đã lưu trên máy — sẽ tự đẩy lên server khi có mạng!");
+          return { ok: false, error: pushRes.error };
+        }
+        state.updatedAt = pushRes.updatedAt || Date.now();
+        state.cloudSync.pendingPush = false;
+      }
+
+      const stamp = formatSyncClock();
+      state.cloudSync.lastSyncAt = stamp;
+      state.cloudSync.lastSyncStatus = shouldPush
+        ? `☁️ Đã đẩy & đồng bộ lúc ${stamp}`
+        : `☁️ Đã cập nhật từ server lúc ${stamp}`;
+      saveState();
+
+      if (pushToast) {
+        showToast("☁️ Đã đẩy kết quả bài học lên server cho Bố/Mẹ theo dõi!");
+      } else if (!silent) {
+        showToast(`✅ ${state.cloudSync.lastSyncStatus}`);
+      }
+      return { ok: true };
+    } finally {
+      syncBusy = false;
+      render();
+    }
   }
 
   function getActiveParent() {
@@ -381,6 +533,52 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function parseDobParts(dobStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dobStr || "").trim());
+    if (m) {
+      return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]), dirty: false };
+    }
+    return { year: 2018, month: 10, day: 3, dirty: false };
+  }
+
+  function buildValidatedDob(parts) {
+    const y = Math.max(1995, Math.min(new Date().getFullYear(), Number(parts.year) || 2018));
+    const m = Math.max(1, Math.min(12, Number(parts.month) || 1));
+    const maxDay = new Date(y, m, 0).getDate();
+    const d = Math.max(1, Math.min(maxDay, Number(parts.day) || 1));
+    const dd = String(d).padStart(2, "0");
+    const mm = String(m).padStart(2, "0");
+    return { year: y, month: m, day: d, iso: `${y}-${mm}-${dd}`, display: `${dd}/${mm}/${y}` };
+  }
+
+  function openConfirmModal(opts) {
+    pendingConfirmModal = opts || null;
+    const modal = document.getElementById("confirmModal");
+    if (!modal || !pendingConfirmModal) return;
+    const btnCls = pendingConfirmModal.confirmBtnClass || "btn-danger";
+    modal.innerHTML = `
+      <div class="modal-dialog" role="dialog" aria-modal="true">
+        <div class="modal-icon">${escapeHtml(pendingConfirmModal.icon || "⚠️")}</div>
+        <h3 class="modal-title">${escapeHtml(pendingConfirmModal.title || "Xác nhận thao tác")}</h3>
+        <p class="modal-msg">${escapeHtml(pendingConfirmModal.message || "Bạn có chắc chắn muốn thực hiện thao tác này?")}</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="App.confirmModalCancel()">Hủy</button>
+          <button type="button" class="btn ${btnCls}" onclick="App.confirmModalAccept()">${escapeHtml(pendingConfirmModal.confirmText || "Xác nhận")}</button>
+        </div>
+      </div>
+    `;
+    modal.classList.remove("hidden");
+  }
+
+  function closeConfirmModal() {
+    pendingConfirmModal = null;
+    const modal = document.getElementById("confirmModal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.innerHTML = "";
+    }
   }
 
   // ==================== HEADER & BOTTOM NAV (CLEAN & UNCLUTTERED) ====================
@@ -1100,13 +1298,21 @@
   // ==================== PARENT LEVEL 1: DANH SÁCH BÉ & CÀI ĐẶT PHỤ HUYNH ====================
   function renderParentMiniBar() {
     const parent = getActiveParent();
+    const syncReady = isCloudSyncReady();
     return `
       <div class="parent-mini-bar">
         <div>
           <strong>👤 ${escapeHtml(parent.name)}</strong>
           <span class="muted" style="font-size:12px;"> • ${getParentChildrenRaw(parent.id).length} bé</span>
         </div>
-        <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.lockParentMode()">🔒 Khóa PIN</button>
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${
+            syncReady
+              ? `<button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 9px; font-size:11.5px;" ${syncBusy ? "disabled" : ""} onclick="App.syncNow()">${syncBusy ? "⏳" : "🔄"} Đồng bộ</button>`
+              : `<button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 9px; font-size:11.5px;" onclick="App.goToCloudSyncSettings()">☁️ Server</button>`
+          }
+          <button class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.lockParentMode()">🔒 Khóa PIN</button>
+        </div>
       </div>
     `;
   }
@@ -1188,10 +1394,96 @@
     const sub = parentSubTabs.settings || "parent";
     const subBar = renderSubTabs("settings", [
       { id: "parent", label: "👤 Phụ Huynh" },
+      { id: "sync", label: "☁️ Đồng bộ" },
       { id: "ai", label: "🤖 Kết nối AI" },
-      { id: "backup", label: "💾 Sao lưu" },
       { id: "durations", label: "⏱️ Thời lượng" }
     ]);
+
+    if (sub === "sync") {
+      const cfg = state.cloudSync || defaultCloudSyncConfig();
+      const connected = isCloudSyncReady();
+      const quickUrl = connected && window.CloudSync ? CloudSync.buildQuickConnectUrl(cfg) : "";
+      return `
+        ${renderParentMiniBar()}
+        ${subBar}
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <span class="tag ${connected ? "tag-green" : "tag-amber"}">${connected ? (cfg.pendingPush ? "⏳ Chờ đẩy lên Server" : "🟢 Đang đồng bộ Firebase") : "⚪ Chưa bật Đồng bộ Server"}</span>
+            ${cfg.lastSyncAt ? `<span class="muted" style="font-size:11.5px;">Lần cuối: ${escapeHtml(cfg.lastSyncAt)}</span>` : ""}
+          </div>
+          <h2>☁️ Đồng bộ Tự động qua Firebase (Google)</h2>
+          <p class="muted">Khi bé học xong trên điện thoại, kết quả bài học, điểm sao, câu hỏi mở và phản biện sẽ <strong>tự động đẩy lên server</strong> để bạn theo dõi ngay trên máy khác bằng tài khoản Phụ huynh. (API Key Gemini không bao giờ bị tải lên server.)</p>
+
+          <label class="form-label">1. Đường dẫn Firebase Realtime Database (URL)</label>
+          <input type="text" id="firebaseUrlInput" value="${escapeHtml(cfg.firebaseUrl || "")}" placeholder="https://ten-du-an-default-rtdb.asia-southeast1.firebasedatabase.app" />
+
+          <label class="form-label">2. Mã Gia Đình (Dùng chung giữa máy Bố/Mẹ &amp; máy Bé)</label>
+          <input type="text" id="familyCodeInput" value="${escapeHtml(cfg.familyCode || "GIADINH-2026")}" placeholder="Ví dụ: GIADINH-DUNG-2026" />
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+            <button class="btn btn-primary btn-sm" ${syncBusy ? "disabled" : ""} onclick="App.saveCloudSyncConfig()">💾 Lưu &amp; Bật Đồng bộ</button>
+            <button class="btn btn-outline btn-sm" ${syncBusy ? "disabled" : ""} onclick="App.testCloudSyncConnection()">🧪 Kiểm tra kết nối</button>
+            ${
+              connected
+                ? `<button class="btn btn-emerald btn-sm" ${syncBusy ? "disabled" : ""} onclick="App.syncNow()">${syncBusy ? "⏳ Đang đồng bộ..." : "🔄 Đồng bộ ngay"}</button>
+                   <button class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.disableCloudSync()">⏸️ Tắt đồng bộ</button>`
+                : ""
+            }
+          </div>
+          ${syncStatusNote ? `<div class="quiz-feedback ${syncStatusNote.startsWith("✅") ? "best" : "try"}" style="margin-top:10px;">${escapeHtml(syncStatusNote)}</div>` : ""}
+          ${cfg.lastSyncStatus && !syncStatusNote ? `<p class="muted" style="font-size:12px; margin-top:8px;">${escapeHtml(cfg.lastSyncStatus)}</p>` : ""}
+
+          ${
+            quickUrl
+              ? `<div class="theory-box" style="margin-top:12px; border-left-color:var(--emerald);">
+                  <div style="font-weight:800; font-size:13px; margin-bottom:4px;">📱 Kết nối nhanh cho Điện thoại của Bé (1 chạm)</div>
+                  <p class="muted" style="font-size:12px; margin-bottom:8px;">Gửi link này qua Zalo/Messenger sang điện thoại bé (hoặc điện thoại phụ huynh khác) và mở 1 lần — máy đó sẽ tự kết nối đúng Server Gia Đình!</p>
+                  <button class="btn btn-emerald btn-sm" onclick="App.copyQuickConnectLink()">🔗 Sao chép Link Kết nối nhanh</button>
+                </div>`
+              : ""
+          }
+
+          <details class="parent-guide-details" style="margin-top:12px;">
+            <summary>
+              <span>📖 Hướng dẫn tạo Server Firebase miễn phí (2 phút)</span>
+              <span style="font-size:11px;">▼</span>
+            </summary>
+            <div style="margin-top:10px; font-size:12.5px; color:var(--text-soft);">
+              <ol class="parent-guide-steps">
+                <li>Truy cập <strong>console.firebase.google.com</strong> (đăng nhập bằng Gmail của bạn, miễn phí 100%, không cần thẻ).</li>
+                <li>Bấm <strong>Add project</strong> → đặt tên (VD: <code>hanh-tinh-to-mo</code>) → tắt Google Analytics cho nhanh → <strong>Create project</strong>.</li>
+                <li>Ở cột trái chọn <strong>Build → Realtime Database → Create Database</strong> → chọn máy chủ <strong>Singapore (asia-southeast1)</strong> → chọn <strong>Start in test mode</strong> → <strong>Enable</strong>.</li>
+                <li>Sao chép đường link màu xanh có dạng <code>https://...-default-rtdb.asia-southeast1.firebasedatabase.app</code> dán vào ô số 1 phía trên rồi bấm <strong>💾 Lưu &amp; Bật Đồng bộ</strong>.</li>
+                <li><em>Mẹo để dùng vĩnh viễn không hết hạn 30 ngày Test Mode:</em> Trong Firebase vào tab <strong>Rules</strong>, dán đoạn sau rồi bấm <strong>Publish</strong>:</li>
+              </ol>
+              <div class="sync-code-box">{
+  "rules": {
+    "families": {
+      "$familyId": {
+        ".read": true,
+        ".write": true
+      }
+    }
+  }
+}</div>
+            </div>
+          </details>
+        </div>
+
+        <div class="card">
+          <span class="tag tag-green">💾 Sao lưu thủ công (.json)</span>
+          <h2>Xuất &amp; Nhập File Dự phòng</h2>
+          <p class="muted">Lưu bản sao lưu dự phòng trên máy hoặc chuyển dữ liệu thủ công không cần mạng (tự lọc bỏ Gemini API Key để bảo mật).</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button class="btn btn-emerald btn-sm" onclick="App.exportBackupJson()">📥 Xuất file sao lưu (.json)</button>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
+              📤 Nhập file sao lưu
+              <input type="file" accept="application/json,.json" style="display:none;" onchange="App.importBackupJson(event)" />
+            </label>
+          </div>
+        </div>
+      `;
+    }
 
     if (sub === "ai") {
       const hasKey = Boolean((state.geminiApiKey || "").trim());
@@ -1227,25 +1519,6 @@
               }
             </div>
             ${aiStatusNote ? `<div class="muted" style="font-size:12px; margin-top:8px; word-break:break-word;">${escapeHtml(aiStatusNote)}</div>` : ""}
-          </div>
-        </div>
-      `;
-    }
-
-    if (sub === "backup") {
-      return `
-        ${renderParentMiniBar()}
-        ${subBar}
-        <div class="card">
-          <span class="tag tag-green">💾 Sao lưu &amp; Chuyển thiết bị</span>
-          <h2>Xuất &amp; Nhập Tiến trình Học (.json)</h2>
-          <p class="muted">Lưu dự phòng hoặc chuyển toàn bộ tài khoản phụ huynh, hồ sơ các bé, điểm số, quà tặng riêng và kho bài AI sang điện thoại/máy tính khác (tự lọc bỏ Gemini API Key để bảo mật).</p>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-            <button class="btn btn-emerald btn-sm" onclick="App.exportBackupJson()">📥 Xuất file sao lưu (.json)</button>
-            <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
-              📤 Nhập file sao lưu
-              <input type="file" accept="application/json,.json" style="display:none;" onchange="App.importBackupJson(event)" />
-            </label>
           </div>
         </div>
       `;
@@ -1516,9 +1789,27 @@
         !!pState.quizSubmitted[resetTarget.id] ||
         !!pState.lessonEarned[resetTarget.id]);
 
+    const syncReady = isCloudSyncReady();
+    const cfg = state.cloudSync || defaultCloudSyncConfig();
+    const recentLogs = Array.isArray(pState.lessonLogs) ? pState.lessonLogs.slice(0, 6) : [];
+
     return `
       ${renderChildContextBar(profile)}
       ${subBar}
+
+      ${
+        syncReady
+          ? `<div class="sync-bar">
+              <div>
+                <strong>☁️ Đồng bộ Server:</strong> ${escapeHtml(cfg.lastSyncAt ? `Cập nhật lúc ${cfg.lastSyncAt}` : "Đã bật tự động")}
+              </div>
+              <button class="btn btn-emerald btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" ${syncBusy ? "disabled" : ""} onclick="App.syncNow()">${syncBusy ? "⏳ Đang tải..." : "🔄 Cập nhật từ máy bé"}</button>
+            </div>`
+          : `<div class="sync-bar offline">
+              <div class="muted" style="font-size:12px;">☁️ Muốn xem kết quả học của <strong>${escapeHtml(profile.name)}</strong> từ máy khác?</div>
+              <button class="btn btn-primary btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.goToCloudSyncSettings()">Cài Server</button>
+            </div>`
+      }
 
       ${
         checkin.isDue
@@ -1615,6 +1906,28 @@
             : `<p class="muted" style="margin-top:10px;">${escapeHtml(profile.band.scienceReason)}</p>`
         }
       </div>
+
+      ${
+        recentLogs.length
+          ? `<div class="card">
+              <span class="tag tag-green">📜 Nhật ký bài đã hoàn thành (${pState.lessonLogs.length})</span>
+              <h2>Lịch sử học của ${escapeHtml(profile.name)}</h2>
+              ${recentLogs
+                .map(
+                  (lg) => `
+                  <div class="lesson-log-item">
+                    <div style="font-weight:800; font-size:13.5px; color:var(--text-main);">✅ ${escapeHtml(lg.dayLabel)}: ${escapeHtml(lg.title)}</div>
+                    <div class="lesson-log-meta">
+                      <span>🕒 ${escapeHtml(lg.completedAt || lg.dateStr)}</span>
+                      <span>🎯 Trắc nghiệm: <strong>${lg.quizBestCount || 0}/${lg.quizTotal || 0}</strong> • 🏆 +${lg.pointsEarned || 0}đ</span>
+                    </div>
+                    ${lg.openAnswer ? `<div style="font-size:12px; color:var(--text-soft); margin-top:5px;">💬 <em>"${escapeHtml(lg.openAnswer)}"</em></div>` : ""}
+                  </div>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
     `;
   }
 
@@ -1894,7 +2207,41 @@
         </div>
 
         <label class="form-label">4. Ngày tháng năm sinh</label>
-        <input type="date" id="profDobInput" value="${escapeHtml(d.dob)}" onchange="App.updateDraftField('dob', this.value)" />
+        ${(() => {
+          if (!draftDobParts) draftDobParts = parseDobParts(d.dob);
+          const curYear = new Date().getFullYear();
+          const minYear = Math.min(curYear - 20, draftDobParts.year);
+          const years = [];
+          for (let y = curYear; y >= minYear; y -= 1) years.push(y);
+          const validated = buildValidatedDob(draftDobParts);
+          return `
+            <div class="dob-picker-box">
+              <div class="dob-picker-grid">
+                <select id="dobDaySelect" aria-label="Ngày sinh" onchange="App.onDraftDobPartChange()">
+                  ${Array.from({ length: 31 }, (_, i) => i + 1)
+                    .map((day) => `<option value="${day}" ${draftDobParts.day === day ? "selected" : ""}>Ngày ${String(day).padStart(2, "0")}</option>`)
+                    .join("")}
+                </select>
+                <select id="dobMonthSelect" aria-label="Tháng sinh" onchange="App.onDraftDobPartChange()">
+                  ${Array.from({ length: 12 }, (_, i) => i + 1)
+                    .map((mo) => `<option value="${mo}" ${draftDobParts.month === mo ? "selected" : ""}>Tháng ${String(mo).padStart(2, "0")}</option>`)
+                    .join("")}
+                </select>
+                <select id="dobYearSelect" aria-label="Năm sinh" onchange="App.onDraftDobPartChange()">
+                  ${years
+                    .map((yr) => `<option value="${yr}" ${draftDobParts.year === yr ? "selected" : ""}>Năm ${yr}</option>`)
+                    .join("")}
+                </select>
+              </div>
+              <div class="dob-picker-footer">
+                <span id="dobStatusText" class="dob-status-text ${draftDobParts.dirty ? "pending" : ""}">
+                  ${draftDobParts.dirty ? "⏳ Chọn xong Ngày/Tháng/Năm rồi bấm OK" : `✅ Đã xác nhận: ${validated.display}`}
+                </span>
+                <button type="button" id="btnConfirmDob" class="btn ${draftDobParts.dirty ? "btn-amber" : "btn-emerald"} btn-sm" onclick="App.confirmDraftDob()">✅ OK</button>
+              </div>
+            </div>
+          `;
+        })()}
 
         <label class="form-label">4b. Mật khẩu riêng của bé (4 chữ số)</label>
         <input type="text" id="profPinInput" maxlength="4" inputmode="numeric" value="${escapeHtml(d.pin || "")}" placeholder="Ví dụ: 1111 (để trống nếu không khóa)" oninput="App.updateDraftText('pin', this.value)" />
@@ -2070,6 +2417,9 @@
       saveState();
       render();
       window.scrollTo({ top: 0 });
+      if (m === "parent" && isCloudSyncReady()) {
+        performCloudSync({ pushAfterMerge: false, silent: true });
+      }
     },
     lockParentMode() {
       parentUnlocked = false;
@@ -2166,6 +2516,110 @@
       render();
       window.scrollTo({ top: 0 });
     },
+    goToCloudSyncSettings() {
+      selectedParentChildId = null;
+      parentTopTab = "settings";
+      parentSubTabs.settings = "sync";
+      syncStatusNote = "";
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    async saveCloudSyncConfig() {
+      if (!window.CloudSync) return showToast("Không tải được module đồng bộ!");
+      const urlRaw = ((document.getElementById("firebaseUrlInput") || {}).value || "").trim();
+      const famRaw = ((document.getElementById("familyCodeInput") || {}).value || "").trim();
+      const check = CloudSync.validateFirebaseUrl(urlRaw);
+      if (!check.ok) {
+        syncStatusNote = `❌ ${check.error}`;
+        showToast(check.error);
+        render();
+        return;
+      }
+      const fam = CloudSync.normalizeFamilyCode(famRaw || "GIADINH-2026");
+      if (!fam) {
+        syncStatusNote = "❌ Vui lòng nhập Mã Gia Đình hợp lệ (chữ hoặc số)!";
+        showToast("Vui lòng nhập Mã Gia Đình hợp lệ!");
+        render();
+        return;
+      }
+      state.cloudSync = {
+        ...defaultCloudSyncConfig(),
+        ...(state.cloudSync || {}),
+        firebaseUrl: check.url,
+        familyCode: fam,
+        enabled: true
+      };
+      syncStatusNote = "⏳ Đang kết nối và đồng bộ dữ liệu đầu tiên với Firebase...";
+      saveState();
+      render();
+
+      const res = await performCloudSync({ pushAfterMerge: true, silent: true });
+      if (res && res.ok) {
+        syncStatusNote = `✅ Đã bật đồng bộ Firebase cho phòng "${fam}"! Từ giờ khi bé học xong sẽ tự đẩy lên server.`;
+        showToast("✅ Đã bật Đồng bộ Server Firebase thành công!");
+      } else {
+        syncStatusNote = `❌ Đã lưu cấu hình nhưng kết nối thất bại: ${(res && res.error) || "Kiểm tra lại URL hoặc Firebase Rules"}`;
+        showToast("⚠️ Không kết nối được Firebase — kiểm tra lại URL hoặc Rules nhé!");
+      }
+      render();
+    },
+    async testCloudSyncConnection() {
+      if (!window.CloudSync) return;
+      const urlRaw = ((document.getElementById("firebaseUrlInput") || {}).value || "").trim();
+      const famRaw = ((document.getElementById("familyCodeInput") || {}).value || "").trim();
+      syncBusy = true;
+      syncStatusNote = "⏳ Đang kiểm tra kết nối tới Firebase...";
+      render();
+      try {
+        const res = await CloudSync.testConnection({
+          firebaseUrl: urlRaw,
+          familyCode: famRaw || "GIADINH-2026",
+          authToken: (state.cloudSync && state.cloudSync.authToken) || ""
+        });
+        syncStatusNote = res.ok ? res.message : `❌ ${res.message}`;
+        showToast(res.ok ? "✅ Kết nối Firebase OK!" : "❌ Kết nối thất bại!");
+      } finally {
+        syncBusy = false;
+        render();
+      }
+    },
+    async syncNow() {
+      if (!isCloudSyncReady()) {
+        this.goToCloudSyncSettings();
+        return showToast("Hãy nhập đường dẫn Firebase để bật đồng bộ trước nhé!");
+      }
+      syncStatusNote = "";
+      await performCloudSync({ pushAfterMerge: Boolean(state.cloudSync.pendingPush), silent: false });
+    },
+    disableCloudSync() {
+      openConfirmModal({
+        icon: "⏸️",
+        title: "Tắt đồng bộ Server trên máy này?",
+        message: "Dữ liệu trên máy và trên Firebase vẫn được giữ nguyên, chỉ tạm dừng tự động đẩy/tải giữa các thiết bị.",
+        confirmText: "⏸️ Tắt đồng bộ",
+        confirmBtnClass: "btn-amber",
+        onConfirm: () => {
+          state.cloudSync = { ...defaultCloudSyncConfig(), ...(state.cloudSync || {}), enabled: false };
+          syncStatusNote = "⚪ Đã tắt đồng bộ tự động trên thiết bị này.";
+          saveState();
+          showToast("⏸️ Đã tắt đồng bộ Server.");
+          render();
+        }
+      });
+    },
+    async copyQuickConnectLink() {
+      if (!isCloudSyncReady() || !window.CloudSync) return;
+      const link = CloudSync.buildQuickConnectUrl(state.cloudSync);
+      if (!link) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(link);
+          showToast("🔗 Đã sao chép Link! Gửi sang Zalo/Messenger để mở trên điện thoại bé nhé!");
+          return;
+        }
+      } catch (e) {}
+      window.prompt("Sao chép đường link này gửi sang điện thoại bé:", link);
+    },
     registerParentAccount() {
       const name = ((document.getElementById("regParentName") || {}).value || "").trim();
       const cccd = ((document.getElementById("regParentCccd") || {}).value || "").trim();
@@ -2194,7 +2648,7 @@
       unlockedChildIds = {};
       parentUnlocked = true;
       parentAuthView = "login";
-      saveState();
+      saveState({ syncCloud: true });
       showToast(`🎉 Đã tạo tài khoản Phụ Huynh "${name}"! Hãy bấm ➕ Thêm bé.`);
       render();
       window.scrollTo({ top: 0 });
@@ -2220,7 +2674,7 @@
       parentTopTab = "children";
       parentUnlocked = true;
       parentAuthView = "login";
-      saveState();
+      saveState({ syncCloud: true });
       showToast(`✅ Xác minh CCCD thành công! Đã đổi mật khẩu cho ${parent.name}.`);
       render();
       window.scrollTo({ top: 0 });
@@ -2234,19 +2688,83 @@
       if (state.parents.some((pa) => pa.id !== parent.id && pa.cccd === cccd)) return showToast("Số CCCD này đã thuộc tài khoản khác!");
       parent.name = name;
       parent.cccd = cccd;
-      saveState();
+      saveState({ syncCloud: true });
       showToast("✅ Đã cập nhật tên & số CCCD khôi phục!");
+      render();
+    },
+    confirmModalCancel() {
+      closeConfirmModal();
+    },
+    confirmModalAccept() {
+      const fn = pendingConfirmModal && pendingConfirmModal.onConfirm;
+      closeConfirmModal();
+      if (typeof fn === "function") fn();
+    },
+    onDraftDobPartChange() {
+      if (!draftProfile) return;
+      const dEl = document.getElementById("dobDaySelect");
+      const mEl = document.getElementById("dobMonthSelect");
+      const yEl = document.getElementById("dobYearSelect");
+      draftDobParts = {
+        day: Number(dEl ? dEl.value : 1),
+        month: Number(mEl ? mEl.value : 1),
+        year: Number(yEl ? yEl.value : 2018),
+        dirty: true
+      };
+      const statusEl = document.getElementById("dobStatusText");
+      if (statusEl) {
+        statusEl.textContent = "⏳ Chọn xong Ngày/Tháng/Năm rồi bấm OK";
+        statusEl.classList.add("pending");
+      }
+      const btnEl = document.getElementById("btnConfirmDob");
+      if (btnEl) {
+        btnEl.classList.remove("btn-emerald");
+        btnEl.classList.add("btn-amber");
+      }
+    },
+    confirmDraftDob() {
+      if (!draftProfile) return;
+      const dEl = document.getElementById("dobDaySelect");
+      const mEl = document.getElementById("dobMonthSelect");
+      const yEl = document.getElementById("dobYearSelect");
+      const rawParts = {
+        day: Number(dEl ? dEl.value : (draftDobParts ? draftDobParts.day : 1)),
+        month: Number(mEl ? mEl.value : (draftDobParts ? draftDobParts.month : 1)),
+        year: Number(yEl ? yEl.value : (draftDobParts ? draftDobParts.year : 2018))
+      };
+      const validated = buildValidatedDob(rawParts);
+      draftDobParts = { year: validated.year, month: validated.month, day: validated.day, dirty: false };
+      draftProfile.dob = validated.iso;
+      const ageInfo = Advisor.computeAgeInfo(validated.iso);
+      showToast(`✅ Đã xác nhận ngày sinh ${validated.display} (${ageInfo.displayAge})!`);
       render();
     },
     deleteParentAccount(pid) {
       if (state.parents.length <= 1 || pid === state.activeParentId) return;
-      const removedChildIds = state.profiles.filter((c) => c.ownerParentId === pid).map((c) => c.id);
-      removedChildIds.forEach((cid) => delete state.byProfile[cid]);
-      state.profiles = state.profiles.filter((c) => c.ownerParentId !== pid);
-      state.parents = state.parents.filter((pa) => pa.id !== pid);
-      saveState();
-      showToast("🗑️ Đã xóa tài khoản phụ huynh đó.");
-      render();
+      const target = state.parents.find((pa) => pa.id === pid);
+      if (!target) return;
+      const childCount = getParentChildrenRaw(pid).length;
+      openConfirmModal({
+        icon: "🗑️",
+        title: "Xác nhận xóa tài khoản Phụ huynh?",
+        message: `Bạn có chắc chắn muốn xóa tài khoản "${target.name}"${childCount > 0 ? ` cùng toàn bộ ${childCount} hồ sơ bé trực thuộc` : ""}? Thao tác này không thể hoàn tác.`,
+        confirmText: "🗑️ Xác nhận xóa",
+        confirmBtnClass: "btn-danger",
+        onConfirm: () => {
+          const removedChildIds = state.profiles.filter((c) => c.ownerParentId === pid).map((c) => c.id);
+          removedChildIds.forEach((cid) => delete state.byProfile[cid]);
+          state.deletedIds = state.deletedIds || { parents: [], profiles: [] };
+          if (!state.deletedIds.parents.includes(pid)) state.deletedIds.parents.push(pid);
+          removedChildIds.forEach((cid) => {
+            if (!state.deletedIds.profiles.includes(cid)) state.deletedIds.profiles.push(cid);
+          });
+          state.profiles = state.profiles.filter((c) => c.ownerParentId !== pid);
+          state.parents = state.parents.filter((pa) => pa.id !== pid);
+          saveState({ syncCloud: true });
+          showToast(`🗑️ Đã xóa tài khoản "${target.name}".`);
+          render();
+        }
+      });
     },
     pressPinKey(digit) {
       if (pinBuffer.length >= 4) return;
@@ -2264,6 +2782,9 @@
           pinError = false;
           saveState();
           showToast(`🔓 Xin chào ${target.name}!`);
+          if (isCloudSyncReady()) {
+            performCloudSync({ pushAfterMerge: false, silent: true });
+          }
         } else {
           pinError = true;
           render();
@@ -2291,11 +2812,22 @@
       const el = document.getElementById("newPinInput");
       const val = (el ? el.value : "").trim();
       if (!/^\d{4}$/.test(val)) return showToast("Mã PIN phải gồm đúng 4 chữ số (0–9)!");
-      getActiveParent().pin = val;
-      saveState();
-      if (el) el.value = "";
-      showToast("🔐 Đã đổi Mã PIN Phụ Huynh thành công!");
-      render();
+      const parent = getActiveParent();
+      openConfirmModal({
+        icon: "🔐",
+        title: "Xác nhận đổi Mã PIN Phụ huynh?",
+        message: `Bạn có chắc chắn muốn đổi Mã PIN đăng nhập của "${parent.name}" thành "${val}"? Hãy ghi nhớ mã mới để đăng nhập lần sau.`,
+        confirmText: "🔐 Xác nhận đổi PIN",
+        confirmBtnClass: "btn-primary",
+        onConfirm: () => {
+          parent.pin = val;
+          saveState({ syncCloud: true });
+          const inputEl = document.getElementById("newPinInput");
+          if (inputEl) inputEl.value = "";
+          showToast("🔐 Đã đổi Mã PIN Phụ Huynh thành công!");
+          render();
+        }
+      });
     },
     setChildTab(tab) {
       state.childTab = tab;
@@ -2324,6 +2856,9 @@
         loggedInChildId = raw.id;
         unlockedChildIds[raw.id] = true;
         showToast(`👋 Chào ${raw.name}! Chúc con học vui!`);
+        if (isCloudSyncReady()) {
+          performCloudSync({ pushAfterMerge: false, silent: true });
+        }
       }
       saveState();
       render();
@@ -2363,6 +2898,9 @@
           childPinError = false;
           saveState();
           showToast(`🔓 Chào ${profile.name}! Chúc con học vui!`);
+          if (isCloudSyncReady()) {
+            performCloudSync({ pushAfterMerge: false, silent: true });
+          }
         } else {
           childPinError = true;
           render();
@@ -2410,6 +2948,7 @@
         traits: [],
         note: ""
       };
+      draftDobParts = parseDobParts(draftProfile.dob);
       render();
       window.scrollTo({ top: 0 });
     },
@@ -2422,12 +2961,14 @@
         interests: [...(found.interests || [])],
         traits: [...(found.traits || [])]
       };
+      draftDobParts = parseDobParts(draftProfile.dob);
       render();
       window.scrollTo({ top: 0 });
     },
     cancelProfileEdit() {
       editingProfileId = null;
       draftProfile = null;
+      draftDobParts = null;
       render();
     },
     updateDraftField(field, val) {
@@ -2451,6 +2992,11 @@
     },
     saveProfileForm() {
       if (!draftProfile) return;
+      if (draftDobParts && draftDobParts.dirty) {
+        const validated = buildValidatedDob(draftDobParts);
+        draftProfile.dob = validated.iso;
+        draftDobParts = { year: validated.year, month: validated.month, day: validated.day, dirty: false };
+      }
       const name = (draftProfile.name || "").trim();
       if (!name) return showToast("Vui lòng nhập tên hoặc biệt danh của bé!");
       if (!draftProfile.dob) return showToast("Vui lòng chọn ngày tháng năm sinh của bé!");
@@ -2461,38 +3007,74 @@
       draftProfile.name = name;
       draftProfile.ownerParentId = draftProfile.ownerParentId || getActiveParent().id;
 
-      if (editingProfileId === "NEW") {
-        state.profiles.push({ ...draftProfile });
-        state.byProfile[draftProfile.id] = defaultProfileState(AppData.rewards);
-        selectedParentChildId = draftProfile.id;
-        parentChildTab = "progress";
-        showToast(`🎉 Đã tạo hồ sơ cho ${name} và mở không gian quản lý!`);
-      } else {
-        const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
-        if (idx >= 0) state.profiles[idx] = { ...draftProfile };
-        const pState = getPState(draftProfile.id);
-        const updatedLessons = getAvailableLessons(Advisor.enrichProfile(draftProfile), pState);
-        if (updatedLessons.length && !updatedLessons.some((l) => l.id === pState.currentLessonId)) {
-          pState.currentLessonId = updatedLessons[0].id;
-          pState.currentStep = 0;
+      const commitSave = () => {
+        if (editingProfileId === "NEW") {
+          state.profiles.push({ ...draftProfile });
+          state.byProfile[draftProfile.id] = defaultProfileState(AppData.rewards);
+          selectedParentChildId = draftProfile.id;
+          parentChildTab = "progress";
+          showToast(`🎉 Đã tạo hồ sơ cho ${name} và mở không gian quản lý!`);
+        } else {
+          const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
+          if (idx >= 0) state.profiles[idx] = { ...draftProfile };
+          const pState = getPState(draftProfile.id);
+          const updatedLessons = getAvailableLessons(Advisor.enrichProfile(draftProfile), pState);
+          if (updatedLessons.length && !updatedLessons.some((l) => l.id === pState.currentLessonId)) {
+            pState.currentLessonId = updatedLessons[0].id;
+            pState.currentStep = 0;
+          }
+          showToast(`✅ Đã cập nhật hồ sơ cho ${name}!`);
         }
-        showToast(`✅ Đã cập nhật hồ sơ cho ${name}!`);
+
+        editingProfileId = null;
+        draftProfile = null;
+        draftDobParts = null;
+        saveState({ syncCloud: true });
+        render();
+        window.scrollTo({ top: 0 });
+      };
+
+      if (editingProfileId !== "NEW") {
+        const existing = state.profiles.find((p) => p.id === editingProfileId);
+        const oldPin = existing ? String(existing.pin || "").trim() : "";
+        if (existing && oldPin !== rawPin) {
+          openConfirmModal({
+            icon: "🔐",
+            title: "Xác nhận thay đổi Mã PIN của bé?",
+            message: rawPin
+              ? `Bạn có chắc chắn muốn đổi Mã PIN của bé "${name}" thành "${rawPin}" và lưu hồ sơ?`
+              : `Bạn có chắc chắn muốn bỏ khóa Mã PIN của bé "${name}" và lưu hồ sơ?`,
+            confirmText: "✅ Xác nhận & Lưu",
+            confirmBtnClass: "btn-emerald",
+            onConfirm: commitSave
+          });
+          return;
+        }
       }
 
-      editingProfileId = null;
-      draftProfile = null;
-      saveState();
-      render();
-      window.scrollTo({ top: 0 });
+      commitSave();
     },
     deleteProfile(id) {
-      state.profiles = state.profiles.filter((p) => p.id !== id);
-      delete state.byProfile[id];
-      if (selectedParentChildId === id) selectedParentChildId = null;
-      if (loggedInChildId === id) loggedInChildId = null;
-      saveState();
-      showToast("🗑️ Đã xóa hồ sơ bé.");
-      render();
+      const target = state.profiles.find((p) => p.id === id);
+      if (!target) return;
+      openConfirmModal({
+        icon: "🗑️",
+        title: "Xác nhận xóa tài khoản bé?",
+        message: `Bạn có chắc chắn muốn xóa hồ sơ bé "${target.name}"? Toàn bộ điểm số, tiến trình học và quà tặng riêng của bé sẽ bị xóa vĩnh viễn.`,
+        confirmText: "🗑️ Xác nhận xóa",
+        confirmBtnClass: "btn-danger",
+        onConfirm: () => {
+          state.profiles = state.profiles.filter((p) => p.id !== id);
+          delete state.byProfile[id];
+          state.deletedIds = state.deletedIds || { parents: [], profiles: [] };
+          if (!state.deletedIds.profiles.includes(id)) state.deletedIds.profiles.push(id);
+          if (selectedParentChildId === id) selectedParentChildId = null;
+          if (loggedInChildId === id) loggedInChildId = null;
+          saveState({ syncCloud: true });
+          showToast(`🗑️ Đã xóa hồ sơ bé "${target.name}".`);
+          render();
+        }
+      });
     },
     setStep(stepIdx) {
       const pState = getPState();
@@ -2556,7 +3138,7 @@
 
       pState.lessonEarned[lessonId] = earned;
       pState.quizSubmitted[lessonId] = true;
-      saveState();
+      saveState({ syncCloud: true });
       showToast(`Đã nộp bài! Con đúng ${correctCount}/${lesson.quiz.length} câu (+${earnedTotal} điểm)!`);
       render();
     },
@@ -2642,7 +3224,7 @@
         reb.parentDecision = null;
         showToast("🌟 Khen con biết lắng nghe lý lẽ và tư duy cởi mở!");
       }
-      saveState();
+      saveState({ syncCloud: true });
       render();
     },
     resolveQuizRebuttal(lessonId, qIdx, decision) {
@@ -2685,19 +3267,24 @@
         showToast("📘 Đã ghi nhận quyết định giữ nguyên đáp án bài học.");
       }
 
-      saveState();
+      saveState({ syncCloud: true });
       render();
     },
     saveOpenAnswer(lessonId) {
       const val = document.getElementById("openAnswerInput").value.trim();
       const pState = getPState();
       pState.openAnswers[lessonId] = val;
-      saveState();
+      saveState({ syncCloud: true });
       showToast("Đã lưu câu trả lời gửi Bố/Mẹ!");
     },
     completeLesson(lessonId) {
+      const profile = getProfile();
       const pState = getPState();
-      if (!pState.completedLessons.includes(lessonId)) {
+      const lessons = getAvailableLessons();
+      const lessonObj = lessons.find((l) => l.id === lessonId);
+      const alreadyDone = pState.completedLessons.includes(lessonId);
+
+      if (!alreadyDone) {
         pState.completedLessons.push(lessonId);
         pState.daysElapsed += 1;
         const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
@@ -2712,16 +3299,43 @@
         pState.lastCompletedLessonId = lessonId;
         pState.dailyUnlockOverride = false;
         pState.checkinDismissedForCycle = false;
+
+        // Ghi nhật ký bài học chi tiết để đồng bộ lên server cho Phụ huynh theo dõi
+        const dt = getLiveDateTimeInfo();
+        pState.lessonLogs = Array.isArray(pState.lessonLogs) ? pState.lessonLogs : [];
+        pState.lessonLogs.unshift({
+          id: `${lessonId}_${Date.now()}`,
+          lessonId,
+          dayLabel: lessonObj ? lessonObj.dayLabel : lessonId,
+          title: lessonObj ? lessonObj.title : "Bài học",
+          completedAt: dt.fullLabel.replace(/^🕒\s*/, ""),
+          completedAtTs: Date.now(),
+          dateStr: getTodayStr(),
+          quizBestCount: earned.bestCount || 0,
+          quizTotal: lessonObj && Array.isArray(lessonObj.quiz) ? lessonObj.quiz.length : 0,
+          pointsEarned: (earned.curiosity || 0) + (earned.empathy || 0) + (earned.kindness || 0),
+          openAnswer: (pState.openAnswers && pState.openAnswers[lessonId]) || ""
+        });
+        if (pState.lessonLogs.length > 120) pState.lessonLogs = pState.lessonLogs.slice(0, 120);
       }
 
-      const lessons = getAvailableLessons();
       const curIdx = lessons.findIndex((l) => l.id === lessonId);
       if (curIdx >= 0 && curIdx + 1 < lessons.length) {
         pState.currentLessonId = lessons[curIdx + 1].id;
         pState.currentStep = 0;
       }
-      saveState();
-      showToast("🎉 Hoàn thành bài hôm nay (+20 điểm)! Bài mới sẽ mở vào ngày mai.");
+
+      saveState({
+        syncCloud: true,
+        immediate: true,
+        notifyPush: true,
+        childId: profile ? profile.id : null
+      });
+      showToast(
+        isCloudSyncReady()
+          ? "🎉 Hoàn thành bài hôm nay (+20đ)! Đang đẩy kết quả lên server cho Bố/Mẹ..."
+          : "🎉 Hoàn thành bài hôm nay (+20 điểm)! Bài mới sẽ mở vào ngày mai."
+      );
       render();
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
@@ -2762,28 +3376,38 @@
       }
       pState.currentLessonId = lessonId;
       pState.currentStep = 0;
-      saveState();
+      saveState({ syncCloud: true });
       showToast(`🔄 Đã reset "${lesson.dayLabel}" và hoàn lại điểm!`);
       render();
     },
     unlockTodayOverride() {
       const pState = getPState();
       pState.dailyUnlockOverride = true;
-      saveState();
+      saveState({ syncCloud: true });
       showToast("🔓 Đã mở khóa sớm bài tiếp theo cho con!");
       render();
     },
     resetEntireProfile() {
       const profile = getProfile();
       if (!profile) return;
-      const old = getPState(profile.id);
-      const fresh = defaultProfileState(old.customRewards);
-      fresh.moneySeriesAdded = old.moneySeriesAdded;
-      fresh.customOpenQuestions = old.customOpenQuestions || {};
-      state.byProfile[profile.id] = fresh;
-      saveState();
-      showToast(`🗑️ Đã đưa toàn bộ hồ sơ ${profile.name} về 0 điểm và Ngày 1!`);
-      render();
+      openConfirmModal({
+        icon: "⚠️",
+        title: "Xác nhận reset toàn bộ tiến trình?",
+        message: `Đưa toàn bộ điểm số và lịch sử học của bé "${profile.name}" về 0 điểm và Ngày 1?`,
+        confirmText: "🗑️ Xác nhận reset",
+        confirmBtnClass: "btn-danger",
+        onConfirm: () => {
+          const old = getPState(profile.id);
+          const fresh = defaultProfileState(old.customRewards);
+          fresh.moneySeriesAdded = old.moneySeriesAdded;
+          fresh.customOpenQuestions = old.customOpenQuestions || {};
+          fresh.lastResetAt = Date.now();
+          state.byProfile[profile.id] = fresh;
+          saveState({ syncCloud: true, childId: profile.id });
+          showToast(`🗑️ Đã đưa toàn bộ hồ sơ ${profile.name} về 0 điểm và Ngày 1!`);
+          render();
+        }
+      });
     },
     redeemReward(rewardId) {
       const profile = getProfile();
@@ -2796,7 +3420,7 @@
         title: rw.title,
         date: new Date().toLocaleDateString("vi-VN")
       });
-      saveState();
+      saveState({ syncCloud: true, childId: profile.id });
       showToast("🎉 Đã đổi quà! Nhớ khoe với Bố/Mẹ nhé!");
       render();
     },
@@ -2855,7 +3479,7 @@
       }
       editingRewardId = null;
       draftRewardIcon = "🎁";
-      saveState();
+      saveState({ syncCloud: true, childId: profile.id });
       render();
     },
     deleteReward(rewardId) {
@@ -2867,7 +3491,7 @@
       }
       pState.customRewards = pState.customRewards.filter((r) => r.id !== rewardId);
       if (editingRewardId === rewardId) editingRewardId = null;
-      saveState();
+      saveState({ syncCloud: true, childId: profile.id });
       showToast("🗑️ Đã xóa phần quà.");
       render();
     },
@@ -2877,7 +3501,7 @@
       getPState(profile.id).customRewards = AppData.rewards.map((r) => ({ ...r }));
       editingRewardId = null;
       draftRewardIcon = "🎁";
-      saveState();
+      saveState({ syncCloud: true, childId: profile.id });
       showToast(`🔄 Đã khôi phục 4 quà mặc định cho ${profile.name}!`);
       render();
     },
@@ -3018,7 +3642,7 @@
       try {
         const analysis = await Advisor.analyzeChildPersonalityWithAI(state.geminiApiKey, enriched, pState, state.geminiModel);
         state.profiles[idx].aiPersonalityProfile = analysis;
-        saveState();
+        saveState({ syncCloud: true, childId: profileId });
         showToast(`🧠 Đã hoàn thành Chân dung Cá tính cho ${enriched.name}!`);
       } catch (err) {
         showToast("❌ Lỗi AI phân tích cá tính: " + err.message);
@@ -3063,7 +3687,7 @@
         state.sharedLessonBank.unshift(newLesson);
         pState.currentLessonId = newLesson.id;
         pState.currentStep = 0;
-        saveState();
+        saveState({ syncCloud: true, childId: profile.id });
         showToast(`✨ Đã tạo bài mới "${newLesson.title}" vào Kho chung!`);
       } catch (err) {
         showToast("❌ Lỗi tạo bài hàng ngày: " + err.message);
@@ -3080,7 +3704,7 @@
           state.byProfile[pid].currentStep = 0;
         }
       });
-      saveState();
+      saveState({ syncCloud: true });
       showToast("🗑️ Đã xóa bài khỏi Kho Database chung.");
       render();
     },
@@ -3133,7 +3757,7 @@
         state.sharedLessonBank.unshift(newLesson);
         pState.currentLessonId = newLesson.id;
         pState.currentStep = 0;
-        saveState();
+        saveState({ syncCloud: true, childId: profile.id });
         showToast(`✨ Đã tạo bài "${newLesson.title}" vào Kho chung & Lộ trình!`);
       } catch (err) {
         showToast("❌ Không tạo được bài học AI: " + err.message);
@@ -3148,7 +3772,7 @@
       const pState = getPState(profile.id);
       pState.moneySeriesAdded = true;
       pState.lastEvaluation = Advisor.evaluateTopic(pState.lastTopicInput, profile, pState);
-      saveState();
+      saveState({ syncCloud: true, childId: profile.id });
       showToast(`🎉 Đã thêm 3 bài 'Đồng tiền & Nhân cách' vào Lộ trình của ${profile.name}!`);
       render();
     },
@@ -3157,14 +3781,14 @@
       if (pState.lastTopicInput && !pState.savedFutureTopics.includes(pState.lastTopicInput)) {
         pState.savedFutureTopics.push(pState.lastTopicInput);
       }
-      saveState();
+      saveState({ syncCloud: true });
       showToast("📌 Đã lưu chủ đề vào Kho Tuổi lớn hơn của bé!");
       render();
     },
     rateOpenQuestion(lessonId, stars) {
       const pState = getPState();
       pState.parentRatings[lessonId] = stars;
-      saveState();
+      saveState({ syncCloud: true });
       showToast(`Đã chấm ${stars} sao cho câu trả lời của con!`);
       render();
     },
@@ -3204,7 +3828,7 @@
         updatedAt: getTodayStr()
       };
       editingOpenQLessonId = null;
-      saveState();
+      saveState({ syncCloud: true });
       showToast("✅ Đã lưu câu hỏi mở vào ngày đã chọn!");
       render();
     },
@@ -3214,7 +3838,7 @@
         delete pState.customOpenQuestions[lessonId];
       }
       if (editingOpenQLessonId === lessonId) editingOpenQLessonId = null;
-      saveState();
+      saveState({ syncCloud: true });
       showToast("🔄 Đã xóa câu hỏi tùy chỉnh / khôi phục mặc định!");
       render();
     },
@@ -3275,6 +3899,10 @@
   };
 
   window.addEventListener("keydown", function (e) {
+    if (pendingConfirmModal && e.key === "Escape") {
+      closeConfirmModal();
+      return;
+    }
     if (state.mode === "parent" && !parentUnlocked && parentAuthView === "login") {
       if (/^\d$/.test(e.key)) window.App.pressPinKey(e.key);
       else if (e.key === "Backspace") window.App.backspacePin();
@@ -3293,5 +3921,32 @@
     }
   }, 15000);
 
+  window.addEventListener("online", function () {
+    if (isCloudSyncReady()) {
+      performCloudSync({ pushAfterMerge: Boolean(state.cloudSync.pendingPush), silent: true });
+    }
+  });
+
+  // Kiểm tra Link Kết nối nhanh (?fb=...&fam=...) nếu vừa mở từ link Bố/Mẹ gửi
+  if (window.CloudSync) {
+    const quickCfg = CloudSync.readQuickConnectFromUrl();
+    if (quickCfg) {
+      state.cloudSync = {
+        ...defaultCloudSyncConfig(),
+        ...(state.cloudSync || {}),
+        firebaseUrl: quickCfg.firebaseUrl,
+        familyCode: quickCfg.familyCode,
+        authToken: quickCfg.authToken || "",
+        enabled: true
+      };
+      saveState();
+      showToast(`☁️ Đã tự động kết nối Server Gia Đình (${quickCfg.familyCode})!`);
+    }
+  }
+
   render();
+
+  if (isCloudSyncReady()) {
+    performCloudSync({ pushAfterMerge: Boolean(state.cloudSync.pendingPush), silent: true });
+  }
 })();

@@ -1167,6 +1167,16 @@ input:focus, textarea:focus, select:focus {
   box-shadow: 0 1px 0 #b45309;
 }
 
+.btn-danger {
+  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+  color: #fff;
+  box-shadow: 0 4px 0 #9f1239, 0 8px 16px rgba(244, 63, 94, 0.26);
+}
+
+.btn-danger:active {
+  box-shadow: 0 1px 0 #9f1239;
+}
+
 .btn-outline {
   background: #ffffff;
   color: var(--primary);
@@ -1389,4 +1399,163 @@ input:focus, textarea:focus, select:focus {
   max-width: 90%;
   text-align: center;
   pointer-events: none;
+}
+
+/* ==================== DOB PICKER WITH OK CONFIRMATION ==================== */
+.dob-picker-box {
+  background: #f8faff;
+  border: 1.5px solid rgba(99, 102, 241, 0.25);
+  border-radius: 14px;
+  padding: 11px;
+  margin-bottom: 10px;
+}
+
+.dob-picker-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1.1fr;
+  gap: 8px;
+}
+
+.dob-picker-grid select {
+  margin-bottom: 0;
+  padding: 9px 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.dob-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+
+.dob-status-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--emerald-deep);
+}
+
+.dob-status-text.pending {
+  color: var(--amber-deep);
+}
+
+/* ==================== IN-APP CONFIRMATION MODAL ==================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 200;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 370px;
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 20px 18px 18px;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.35);
+  border: 1.5px solid rgba(99, 102, 241, 0.2);
+  text-align: center;
+  animation: modalPop 0.16s ease-out;
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-icon {
+  font-size: 38px;
+  line-height: 1.1;
+  margin-bottom: 8px;
+}
+
+.modal-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0 0 8px;
+}
+
+.modal-msg {
+  font-size: 13.5px;
+  color: var(--text-soft);
+  margin: 0 0 16px;
+  line-height: 1.5;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.modal-actions .btn {
+  min-height: 42px;
+  font-size: 13.5px;
+}
+
+/* ==================== CLOUD SYNC UI & LESSON LOGS ==================== */
+.sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #ecfdf5 0%, #e0f2fe 100%);
+  border: 1.5px solid rgba(16, 185, 129, 0.35);
+  border-radius: 14px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.sync-bar.offline {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);
+  border-color: rgba(99, 102, 241, 0.25);
+}
+
+.sync-code-box {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-x: auto;
+  margin: 8px 0;
+  white-space: pre;
+}
+
+.lesson-log-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #f8faff;
+  margin-top: 8px;
+}
+
+.lesson-log-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
 }
