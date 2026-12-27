@@ -41,7 +41,7 @@ window.Month1ExtraLessons = [
         points: 15,
         q: "Khi con muốn góp ý nhưng bạn vẫn đang nói dở câu chuyện, con nên làm gì?",
         options: [
-          { text: "Ghi nhớ ý mình trong đầu, đợi bạn dừng lại rồi mới nói.", best: true, feedback: "Chính xác! (+15 điểm Phản biện & Tự chủ) Biết chờ đến lượt là dấu hiệu của người giao tiếp trưởng thành." },
+          { text: "Ghi nhớ ý mình trong đầu, đợi bạn dừng lại rồi mới nói.", best: true, feedback: "Một ý rất hay! (+15 điểm Phản biện & Tự chủ) Biết chờ đến lượt là dấu hiệu của người giao tiếp trưởng thành." },
           { text: "Nói to đè lên giọng bạn để khỏi quên ý.", best: false, feedback: "Nói đè khiến cuộc trò chuyện biến thành cuộc cãi vã mất vui." }
         ]
       }
@@ -295,7 +295,7 @@ window.Month1ExtraLessons = [
         q: "Lời khen nào dưới đây là lời khen THẬT LÒNG và ý nghĩa nhất?",
         options: [
           { text: "'Cậu là siêu nhân giỏi nhất Trái Đất, lát cậu chép bài hộ tớ nha!'", best: false, feedback: "Đây là lời nịnh hót có điều kiện đi kèm." },
-          { text: "'Hôm nay cậu đọc bài to, rõ và ngắt nghỉ rất hay, tớ nghe hiểu ngay!'", best: true, feedback: "Chính xác! (+15 điểm Thấu hiểu) Khen cụ thể sự nỗ lực giúp người nghe cực kỳ hạnh phúc và tự tin." }
+          { text: "'Hôm nay cậu đọc bài to, rõ và ngắt nghỉ rất hay, tớ nghe hiểu ngay!'", best: true, feedback: "Một cách khen rất tinh tế! (+15 điểm Thấu hiểu) Khen cụ thể sự nỗ lực giúp người nghe cực kỳ hạnh phúc và tự tin." }
         ]
       }
     ],
@@ -334,7 +334,7 @@ window.Month1ExtraLessons = [
         points: 15,
         q: "Trước khi kể lại một chuyện không hay về bạn vắng mặt, 'Bộ lọc 3 câu hỏi' nhắc ta kiểm tra điều gì?",
         options: [
-          { text: "Chuyện này có Đúng sự thật, có Tử tế và có Cần thiết để kể không?", best: true, feedback: "Chuẩn xác! (+15 điểm Nhân ái & Phản biện) Bộ lọc này bảo vệ danh dự người khác và uy tín của chính con." },
+          { text: "Chuyện này có Đúng sự thật, có Tử tế và có Cần thiết để kể không?", best: true, feedback: "Một ý rất sâu sắc! (+15 điểm Nhân ái & Phản biện) Bộ lọc này bảo vệ danh dự người khác và uy tín của chính con." },
           { text: "Chuyện này kể ra có gây sốc và được nhiều bạn vây quanh nghe không?", best: false, feedback: "Kể chuyện gây sốc về người khác rất dễ trở thành nói xấu và gây oan ức." }
         ]
       }
@@ -414,7 +414,7 @@ window.Month1ExtraLessons = [
         points: 15,
         q: "Câu nói nào sau đây đang rơi vào cái bẫy ngụy biện 'Ai cũng làm thế'?",
         options: [
-          { text: "'Cả lớp ai cũng thức khuya xem điện thoại nên tớ thức theo cũng chẳng sao!'", best: true, feedback: "Chính xác! (+15 điểm Thám tử) Thức khuya vẫn hại mắt và mệt não dù có bao nhiêu người làm theo đi nữa." },
+          { text: "'Cả lớp ai cũng thức khuya xem điện thoại nên tớ thức theo cũng chẳng sao!'", best: true, feedback: "Một phát hiện rất tỉnh táo! (+15 điểm Thám tử) Thức khuya vẫn hại mắt và mệt não dù có bao nhiêu người làm theo đi nữa." },
           { text: "'Mình nên đội mũ bảo hiểm vì nó bảo vệ đầu nếu lỡ va chạm.'", best: false, feedback: "Câu này dựa trên lý do an toàn thực tế, không phải ngụy biện đám đông." }
         ]
       }
@@ -455,7 +455,7 @@ window.Month1ExtraLessons = [
         q: "Khi xem một thông tin lạ rất giật gân trên điện thoại, cách kiểm chứng đáng tin nhất cho bé 8 tuổi là gì?",
         options: [
           { text: "Tin luôn vì video có nhiều lượt xem và nhạc nền rất kịch tính.", best: false, feedback: "Nhiều lượt xem chỉ chứng tỏ nó gây tò mò, không chứng minh nó là sự thật!" },
-          { text: "Đem hỏi lại Bố/Mẹ, Thầy/Cô hoặc tra cùng sách khoa học uy tín.", best: true, feedback: "Chính xác! (+15 điểm Thám tử) Kiểm tra chéo từ nguồn đáng tin là kỹ năng vàng thời đại thông tin." }
+          { text: "Đem hỏi lại Bố/Mẹ, Thầy/Cô hoặc tra cùng sách khoa học uy tín.", best: true, feedback: "Một cách làm rất hay! (+15 điểm Thám tử) Kiểm tra chéo từ nguồn đáng tin là kỹ năng vàng thời đại thông tin." }
         ]
       }
     ],
@@ -694,7 +694,7 @@ window.Month1ExtraLessons = [
         points: 15,
         q: "Trong các món sau, món nào thuộc nhóm CẦN THIẾT (Needs)?",
         options: [
-          { text: "Đôi giày thể thao vừa chân để chạy giờ Thể dục không bị đau chân.", best: true, feedback: "Chính xác! (+15 điểm Thám tử) Bảo vệ sức khỏe và học tập luôn nằm trong nhóm Cần thiết." },
+          { text: "Đôi giày thể thao vừa chân để chạy giờ Thể dục không bị đau chân.", best: true, feedback: "Một lựa chọn rất hợp lý! (+15 điểm Thám tử) Bảo vệ sức khỏe và học tập luôn nằm trong nhóm Cần thiết." },
           { text: "Bộ thẻ bài phiên bản giới hạn vì các bạn trong lớp đang đua nhau mua.", best: false, feedback: "Đây là Mong muốn — lại còn chịu ảnh hưởng của tâm lý đám đông nữa đấy!" }
         ]
       }
@@ -775,7 +775,7 @@ window.Month1ExtraLessons = [
         points: 20,
         q: "Quy tắc 'Chờ đợi 48 giờ' trước khi mua đồ chơi giúp con rèn luyện kỹ năng tâm lý gì?",
         options: [
-          { text: "Kiểm soát sự bốc đồng cảm xúc để lý trí quyết định đúng đắn hơn.", best: true, feedback: "Chuẩn xác! (+20 điểm Tâm lý học) Người thắng được cơn bốc đồng nhất thời sẽ rất vững vàng khi trưởng thành." },
+          { text: "Kiểm soát sự bốc đồng cảm xúc để lý trí quyết định đúng đắn hơn.", best: true, feedback: "Một góc nhìn rất sâu sắc! (+20 điểm Tâm lý học) Người thắng được cơn bốc đồng nhất thời sẽ rất vững vàng khi trưởng thành." },
           { text: "Đợi xem món đồ đó có đắt lên không.", best: false, feedback: "Mục đích chính là cho cảm xúc dịu xuống để kiểm tra xem mình có thực sự cần món đó không." }
         ]
       }
@@ -1016,7 +1016,7 @@ window.Month1ExtraLessons = [
         points: 20,
         q: "Điều gì tạo nên sức mạnh lớn nhất của một người theo định hướng ngành Xã hội (như Luật, Tâm lý, Ngoại giao, Quản trị)?",
         options: [
-          { text: "Kết hợp cả 3: Tư duy phản biện sắc bén + Hiểu tâm lý con người + La bàn đạo đức nhân đạo.", best: true, feedback: "Xuất sắc 10/10! (+20 điểm Thám tử) Chúc mừng con đã hoàn thành xuất sắc Tháng 1!" },
+          { text: "Kết hợp cả 3: Tư duy phản biện sắc bén + Hiểu tâm lý con người + La bàn đạo đức nhân đạo.", best: true, feedback: "Một tầm nhìn tuyệt vời! (+20 điểm Thám tử) Chúc mừng con đã hoàn thành xuất sắc Tháng 1!" },
           { text: "Chỉ cần nói thật to để thắng mọi cuộc tranh cãi.", best: false, feedback: "Nói to không thuyết phục được trái tim và lý trí người khác bằng sự sâu sắc và chân thành đâu!" }
         ]
       }

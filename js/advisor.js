@@ -331,9 +331,9 @@ window.Advisor = {
 
     let paceAdvice = `Nhịp độ hiện tại (${profile.weekdayTime} ngày thường / ${profile.weekendTime} cuối tuần) phù hợp cho nhóm ${profile.band.label}.`;
     if (totalQuiz >= 3 && accuracy < 65) {
-      paceAdvice = `Tỷ lệ chọn tối ưu đạt ${accuracy}% (<65%). Gợi ý: Giảm bớt chữ ở tuần tới, tăng trò chuyện ví dụ đời thực cùng con.`;
+      paceAdvice = `Mức độ trùng với "ý hay gợi ý" là ${accuracy}% (<65%). Gợi ý: Trò chuyện thêm cùng con về xu hướng suy nghĩ của con qua ví dụ đời thực.`;
     } else if (totalQuiz >= 3 && accuracy >= 85) {
-      paceAdvice = `Tỷ lệ chọn tối ưu đạt ${accuracy}%! Bé tiếp thu rất tốt — có thể mở rộng thêm chủ đề thực tế như Đồng tiền hoặc Tranh biện nhẹ.`;
+      paceAdvice = `Bé chọn trùng các "ý hay gợi ý" tới ${accuracy}%! Có thể mở rộng thêm chủ đề đa chiều như Đồng tiền hoặc Tranh biện nhẹ để kích thích thêm góc nhìn mới.`;
     }
 
     return {
@@ -632,7 +632,8 @@ Chủ đề bài học: "${rawTopic}"
 Lưu ý sư phạm:
 - Không giáo điều rao giảng khô khan; kích thích tò mò bằng nghịch lý/câu hỏi gợi mở.
 - Kết nối tinh tế với sở thích của bé nếu hợp lý.
-- Phản hồi trắc nghiệm mang tính "thất bại an toàn" (giải thích hậu quả tâm lý nhẹ nhàng, không chê bai).
+- KHÔNG định hướng đúng/sai hay chấm điểm đúng/sai cứng nhắc. Mỗi lựa chọn trong phần tình huống thể hiện một ý kiến / xu hướng ứng xử khác nhau; lựa chọn "best": true được giới thiệu là "một ý hay" (tuyệt đối KHÔNG dùng "Chính xác!", "Đúng rồi!", "Sai rồi!").
+- Phản hồi của mọi lựa chọn đều tôn trọng suy nghĩ của bé, mô tả khách quan xu hướng đó và hệ quả/góc nhìn cần cân nhắc thêm.
 - Trả về JSON đúng cấu trúc:
 {
   "title": "Tiêu đề bài học hấp dẫn",
@@ -648,8 +649,8 @@ Lưu ý sư phạm:
       "points": 15,
       "q": "Câu hỏi tình huống 1?",
       "options": [
-        { "text": "Lựa chọn A", "best": false, "feedback": "Giải thích hậu quả nhẹ nhàng" },
-        { "text": "Lựa chọn B", "best": true, "feedback": "Chính xác! (+15 điểm) Giải thích ngắn" }
+        { "text": "Lựa chọn A", "best": false, "feedback": "Mô tả nhẹ nhàng xu hướng này và hệ quả có thể xảy ra để bé cân nhắc" },
+        { "text": "Lựa chọn B", "best": true, "feedback": "Một ý rất hay! (+15 điểm) Giải thích ngắn vì sao hướng này hài hòa" }
       ]
     },
     {
@@ -657,8 +658,8 @@ Lưu ý sư phạm:
       "points": 15,
       "q": "Câu hỏi tình huống 2?",
       "options": [
-        { "text": "Lựa chọn A", "best": true, "feedback": "Tuyệt vời! (+15 điểm) Giải thích" },
-        { "text": "Lựa chọn B", "best": false, "feedback": "Giải thích nhẹ nhàng" }
+        { "text": "Lựa chọn A", "best": true, "feedback": "Ý tưởng rất tinh tế! (+15 điểm) Giải thích ngắn" },
+        { "text": "Lựa chọn B", "best": false, "feedback": "Mô tả khách quan góc nhìn này và điều nên để ý thêm" }
       ]
     }
   ],
@@ -761,7 +762,8 @@ Yêu cầu nghiêm ngặt:
 1. Chọn 1 chủ đề & tình huống HOÀN TOÀN MỚI chưa có trong danh sách trên, phù hợp chính xác độ tuổi ${profile.ageInfo.displayAge}, giới tính ${profile.genderLabel}, sở thích và đặc tính của bé.
 2. Tạo 1 "topicKey" không dấu viết thường ngăn cách bằng dấu gạch ngang (VD: "lang-nghe-khong-ngat-loi", "binh-tinh-khi-thua-cuoc") hoàn toàn khác danh sách trên.
 3. Gắn thẻ "tags" từ tập: ["curiosity","fact_opinion","empathy","social","boundaries","peer_pressure","ethics","debate","perspective","money","visual_short"].
-4. Trả về JSON đúng cấu trúc:
+4. KHÔNG định hướng đúng/sai cứng nhắc trong phần tình huống: mỗi lựa chọn là một ý kiến/xu hướng, lựa chọn "best": true là "một ý hay" đáng tham khảo (tuyệt đối KHÔNG viết "Chính xác!", "Đúng rồi!", "Sai rồi!").
+5. Trả về JSON đúng cấu trúc:
 {
   "topicKey": "slug-chu-de-moi-khong-trung",
   "title": "Tiêu đề hấp dẫn kích thích tò mò",
@@ -778,8 +780,8 @@ Yêu cầu nghiêm ngặt:
       "points": 15,
       "q": "Câu hỏi tình huống 1?",
       "options": [
-        { "text": "Lựa chọn A", "best": false, "feedback": "Giải thích hậu quả nhẹ nhàng" },
-        { "text": "Lựa chọn B", "best": true, "feedback": "Chính xác! (+15 điểm) Giải thích ngắn" }
+        { "text": "Lựa chọn A", "best": false, "feedback": "Mô tả khách quan xu hướng này và hệ quả cần cân nhắc thêm" },
+        { "text": "Lựa chọn B", "best": true, "feedback": "Một ý rất hay! (+15 điểm) Giải thích ngắn vì sao hướng này hài hòa" }
       ]
     },
     {
@@ -787,8 +789,8 @@ Yêu cầu nghiêm ngặt:
       "points": 15,
       "q": "Câu hỏi tình huống 2?",
       "options": [
-        { "text": "Lựa chọn A", "best": true, "feedback": "Tuyệt vời! (+15 điểm) Giải thích" },
-        { "text": "Lựa chọn B", "best": false, "feedback": "Giải thích nhẹ nhàng" }
+        { "text": "Lựa chọn A", "best": true, "feedback": "Ý tưởng rất tinh tế! (+15 điểm) Giải thích ngắn" },
+        { "text": "Lựa chọn B", "best": false, "feedback": "Mô tả khách quan góc nhìn này và điều nên để ý thêm" }
       ]
     }
   ],
@@ -843,33 +845,34 @@ Yêu cầu nghiêm ngặt:
   },
 
   /**
-   * AI phân tích câu phản biện của trẻ khi trẻ chọn đáp án chưa đúng và giải thích lý do phù hợp độ tuổi
+   * AI trao đổi về góc nhìn/xu hướng riêng của trẻ (không phán xét đúng/sai)
    */
   async analyzeQuizRebuttalWithAI(apiKey, payload, profile, modelId = "gemini-4-hydrogen") {
-    const prompt = `Bạn là chuyên gia tâm lý giáo dục và tư duy phản biện cho trẻ em Việt Nam.
+    const prompt = `Bạn là người bạn đồng hành chuyên về tâm lý giáo dục và tư duy đa chiều cho trẻ em Việt Nam.
 Thông tin bé: ${profile.name}, ${profile.ageInfo.displayAge}, giới tính ${profile.genderLabel}.
 
 Bài học: "${payload.lessonTitle}"
-Câu hỏi trắc nghiệm: "${payload.questionText}"
-Đáp án bé đã chọn (chưa phải đáp án tối ưu): "${payload.chosenText}"
-Đáp án tối ưu của bài học: "${payload.bestText}"
-Giải thích gốc của bài học: "${payload.originalFeedback}"
+Tình huống đặt ra: "${payload.questionText}"
+Xu hướng / góc nhìn bé đã chọn: "${payload.chosenText}"
+Một ý hay gợi ý của bài học: "${payload.bestText}"
+Góc nhìn tham khảo của bài học: "${payload.originalFeedback}"
 
-Lý lẽ PHẢN BIỆN của bé (vì sao bé vẫn nghĩ đáp án mình chọn hợp lý):
+Lý do bé chia sẻ cho lựa chọn của mình:
 "${payload.rebuttalText}"
 
-Hãy trả lời trực tiếp cho bé bằng tiếng Việt thật ấm áp, tôn trọng, dễ hiểu đúng độ tuổi ${profile.ageInfo.displayAge} (tối đa 4–5 câu ngắn, không chê bai hay rao giảng):
-1. Khen ngợi tinh thần dám suy nghĩ độc lập và ghi nhận điểm có lý (nếu có) trong lập luận của bé.
-2. Phân tích rõ ràng, cụ thể vào chính lý lẽ của bé để giải thích vì sao trong tình huống xã hội/đạo đức này, đáp án "${payload.bestText}" vẫn hợp lý/an toàn/nhân văn hơn (hoặc chỉ ra hệ quả nhỏ mà bé chưa kịp nghĩ tới).
-3. Nếu bé vẫn thấy góc nhìn của mình có lý, gợi ý nhẹ rằng bé hoàn toàn có thể bấm "Không đồng ý" để thảo luận trực tiếp thêm với Bố/Mẹ.`;
+Nguyên tắc cốt lõi: Tuyệt đối KHÔNG phán xét bé "đúng" hay "sai" cứng nhắc — mọi lựa chọn đều là ý kiến và xu hướng cá nhân, còn gợi ý của bài học chỉ là "một ý hay" để tham khảo.
+Hãy trả lời trực tiếp cho bé bằng tiếng Việt thật ấm áp, tôn trọng, dễ hiểu đúng độ tuổi ${profile.ageInfo.displayAge} (tối đa 4–5 câu ngắn):
+1. Ghi nhận rõ điểm thú vị/có lý trong xu hướng suy nghĩ của bé.
+2. Cùng bé nhìn thêm hệ quả hoặc cảm xúc của người xung quanh nếu đi theo xu hướng bé chọn, và giải thích nhẹ nhàng vì sao "${payload.bestText}" cũng là một ý hay đáng cân nhắc.
+3. Khuyến khích bé: nếu vẫn nghiêng về góc nhìn của mình, bé cứ bấm "Vẫn nghiêng về ý mình" để trò chuyện thêm cùng Bố/Mẹ.`;
 
     return await this.callGeminiHydrogen(apiKey, prompt, false, modelId);
   },
 
   /**
-   * Phân tích dự phòng khi chưa có mạng hoặc chưa gắn Gemini API Key
+   * Trao đổi dự phòng khi chưa có mạng hoặc chưa gắn Gemini API Key
    */
   analyzeQuizRebuttalOffline(payload, profile) {
-    return `Khen ${profile.name} đã rất dũng cảm đưa ra lý lẽ riêng ("${payload.rebuttalText}")! Góc nhìn của con cho thấy con có suy nghĩ độc lập. Tuy nhiên, nếu nhìn rộng ra cảm xúc và hậu quả lâu dài cho cả hai phía, lựa chọn "${payload.bestText}" vẫn giúp giải quyết tình huống bền vững và công bằng hơn (${payload.originalFeedback}). Nếu con vẫn chưa thấy thuyết phục, con cứ bấm "Không đồng ý" để đem lý lẽ này ra tranh luận trực tiếp cùng Bố/Mẹ nhé!`;
+    return `Cảm ơn ${profile.name} đã chia sẻ góc nhìn rất rõ ràng ("${payload.rebuttalText}")! Không có đúng hay sai cứng nhắc đâu — lựa chọn của con thể hiện xu hướng suy nghĩ riêng rất đáng trân trọng. Bên cạnh góc nhìn của con (${payload.originalFeedback}), phương án "${payload.bestText}" cũng là một ý hay đáng tham khảo vì giúp cân bằng cảm xúc và kết quả lâu dài cho cả hai phía. Nếu con vẫn nghiêng về xu hướng của mình, con cứ bấm "Vẫn nghiêng về ý mình" để trao đổi thêm cùng Bố/Mẹ nhé!`;
   }
 };

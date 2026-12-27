@@ -1064,34 +1064,56 @@
     } else if (step === 3) {
       const allAnswered = lesson.quiz.every((_, idx) => pState.quizAnswers[`${lesson.id}_q${idx}`] !== undefined);
       stepBody = `
-        <h2>Thử tài chọn đáp án</h2>
+        <h2>🧭 Góc nhìn &amp; Xu hướng của mình</h2>
+        <p class="muted" style="margin-top:-4px; margin-bottom:12px; font-size:13px;">Mỗi lựa chọn thể hiện một xu hướng suy nghĩ khác nhau — không có đúng hay sai cứng nhắc. Hãy chọn cách bạn thấy hợp lý nhất nhé!</p>
         ${lesson.quiz
           .map((qObj, qIdx) => {
             const ansKey = `${lesson.id}_q${qIdx}`;
             const chosenIdx = pState.quizAnswers[ansKey];
+            const bestOpt = qObj.options.find((o) => o.best) || null;
             return `
               <div class="quiz-q">
-                <div class="quiz-q-title">Câu ${qIdx + 1}: ${escapeHtml(qObj.q)}</div>
+                <div class="quiz-q-title">Tình huống ${qIdx + 1}: ${escapeHtml(qObj.q)}</div>
                 ${qObj.options
                   .map((opt, oIdx) => {
                     let cls = "";
+                    let badgeHtml = "";
                     if (isQuizSubmitted) {
-                      if (chosenIdx === oIdx) cls = opt.best ? "selected-best" : "selected-try";
-                      else if (opt.best) cls = "selected-best";
+                      if (chosenIdx === oIdx) {
+                        cls = opt.best ? "selected-best" : "selected-try";
+                        badgeHtml = opt.best
+                          ? `<span class="opt-badge idea">✨ Xu hướng của mình • Ý hay</span>`
+                          : `<span class="opt-badge pick">🧭 Xu hướng của mình</span>`;
+                      } else if (opt.best) {
+                        cls = "selected-best";
+                        badgeHtml = `<span class="opt-badge idea">✨ Một ý hay</span>`;
+                      }
                     } else if (chosenIdx === oIdx) {
                       cls = "selected-pending";
                     }
                     return `<button class="quiz-opt ${cls}" ${isQuizSubmitted ? "disabled" : ""} onclick="App.selectQuizOption('${lesson.id}', ${qIdx}, ${oIdx})">
                       <span class="quiz-opt-letter">${String.fromCharCode(65 + oIdx)}</span>
-                      <span>${escapeHtml(opt.text)}</span>
+                      <span class="quiz-opt-body">
+                        <span>${escapeHtml(opt.text)}</span>
+                        ${badgeHtml}
+                      </span>
                     </button>`;
                   })
                   .join("")}
                 ${
                   isQuizSubmitted && chosenIdx !== undefined
                     ? `<div class="quiz-feedback ${qObj.options[chosenIdx].best ? "best" : "try"}">
-                        <strong>${qObj.options[chosenIdx].best ? "✅ Đúng rồi! " : "💡 Chưa đúng (Đáp án tốt nhất được tô xanh): "}</strong>
-                        ${escapeHtml(qObj.options[chosenIdx].feedback)}
+                        <div>
+                          <strong>${qObj.options[chosenIdx].best ? "✨ Một ý rất hay! " : "🧭 Góc nhìn bạn chọn: "}</strong>
+                          ${escapeHtml(qObj.options[chosenIdx].feedback)}
+                        </div>
+                        ${
+                          !qObj.options[chosenIdx].best && bestOpt
+                            ? `<div style="margin-top:7px; padding-top:7px; border-top:1px dashed rgba(146,64,14,0.25);">
+                                <strong>✨ Tham khảo thêm một ý hay (ô xanh):</strong> ${escapeHtml(bestOpt.feedback)}
+                              </div>`
+                            : ""
+                        }
                       </div>`
                     : ""
                 }
@@ -1103,46 +1125,46 @@
                         return `
                           <div class="rebuttal-box">
                             <div style="font-weight:800; font-size:13px; color:#312e81; margin-bottom:6px;">
-                              🗣️ Có muốn bảo vệ suy nghĩ của mình không?
+                              🗣️ Muốn chia sẻ thêm lý do cho góc nhìn của mình không?
                             </div>
                             ${
                               !reb || (!reb.aiExplanation && !isBusy)
-                                ? `<textarea id="rebuttalInput_${ansKey}" rows="2" placeholder="Lý lẽ của mình là gì? Viết vào đây nhé..." style="margin-bottom:8px;">${escapeHtml(reb ? reb.text : "")}</textarea>
+                                ? `<textarea id="rebuttalInput_${ansKey}" rows="2" placeholder="Vì sao bạn nghiêng về xu hướng này? Viết suy nghĩ của mình vào đây nhé..." style="margin-bottom:8px;">${escapeHtml(reb ? reb.text : "")}</textarea>
                                    <button class="btn btn-primary btn-sm" onclick="App.analyzeQuizRebuttal('${lesson.id}', ${qIdx})">
-                                     🧠 Phân tích câu phản biện
+                                     🧠 Trao đổi góc nhìn với AI
                                    </button>`
                                 : isBusy
-                                ? `<div class="rebuttal-ai-reply"><span class="spinner-inline" style="border-color:rgba(79,70,229,0.25); border-top-color:var(--primary);"></span> Đang lắng nghe và phân tích lý lẽ...</div>`
+                                ? `<div class="rebuttal-ai-reply"><span class="spinner-inline" style="border-color:rgba(79,70,229,0.25); border-top-color:var(--primary);"></span> Đang lắng nghe và trao đổi cùng góc nhìn của bạn...</div>`
                                 : `
                                   <div style="font-size:12.5px; color:var(--text-main); margin-bottom:6px;">
-                                    <strong>Lý lẽ của mình:</strong> "${escapeHtml(reb.text)}"
+                                    <strong>Góc nhìn của mình:</strong> "${escapeHtml(reb.text)}"
                                   </div>
                                   <div class="rebuttal-ai-reply">
-                                    <strong>🤖 Phản hồi${reb.isAi ? "" : " (Offline)"}:</strong><br/>
+                                    <strong>🤖 Chia sẻ thêm${reb.isAi ? "" : " (Offline)"}:</strong><br/>
                                     ${escapeHtml(reb.aiExplanation)}
                                   </div>
                                   ${
                                     !reb.childDecision
-                                      ? `<div style="font-size:12.5px; font-weight:700; margin-top:10px; margin-bottom:6px;">Sau khi đọc giải thích, bạn thấy sao?</div>
+                                      ? `<div style="font-size:12.5px; font-weight:700; margin-top:10px; margin-bottom:6px;">Sau khi nghe thêm góc nhìn này, bạn thấy sao?</div>
                                          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                           <button class="btn btn-emerald btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'agree')">✅ Đồng ý</button>
-                                           <button class="btn btn-amber btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'disagree')">🤔 Không đồng ý</button>
+                                           <button class="btn btn-emerald btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'agree')">✨ Thấy ý gợi ý cũng hay</button>
+                                           <button class="btn btn-amber btn-sm" onclick="App.decideQuizRebuttal('${lesson.id}', ${qIdx}, 'disagree')">🗣️ Vẫn nghiêng về ý mình</button>
                                          </div>`
                                       : reb.childDecision === "agree"
-                                      ? `<div class="rebuttal-approved">🌟 Tuyệt vời! Cảm ơn bạn đã lắng nghe và trao đổi rất cởi mở!</div>`
+                                      ? `<div class="rebuttal-approved">🌟 Tuyệt vời! Cảm ơn bạn đã lắng nghe thêm góc nhìn mới rất cởi mở!</div>`
                                       : reb.parentDecision === "approved"
                                       ? `<div class="rebuttal-approved">
-                                           ⭐ Bố/Mẹ đã ĐỒNG Ý với phản biện của bạn! Nhận ngay <strong>+${reb.points || 15} điểm &amp; 1 ⭐ Sao thưởng</strong>!
+                                           ⭐ Bố/Mẹ rất thích góc nhìn riêng của bạn! Nhận ngay <strong>+${reb.points || 15} điểm &amp; 1 ⭐ Sao thưởng</strong>!
                                            ${reb.parentNote ? `<div style="font-weight:400; margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
                                          </div>`
                                       : reb.parentDecision === "rejected"
                                       ? `<div class="rebuttal-ai-reply">
-                                           📘 Bố/Mẹ đã trao đổi cùng bạn và giữ nguyên đáp án bài học. Rất khen tinh thần tranh luận thẳng thắn!
+                                           📘 Bố/Mẹ đã trao đổi cùng bạn và nghiêng về ý hay gợi ý của bài học. Rất khen tinh thần bày tỏ quan điểm thẳng thắn!
                                            ${reb.parentNote ? `<div style="margin-top:4px;">💬 Lời Bố/Mẹ: "${escapeHtml(reb.parentNote)}"</div>` : ""}
                                          </div>`
                                       : `<div class="rebuttal-parent-call">
-                                           💬 <strong>Hãy nói chuyện trực tiếp với Bố/Mẹ về câu hỏi này nhé!</strong><br/>
-                                           Nếu Bố/Mẹ đồng ý với lập luận của bạn, bạn sẽ nhận ngay <strong>⭐ Sao thưởng (+${reb.points || 15} điểm)</strong>!
+                                           💬 <strong>Hãy trò chuyện trực tiếp với Bố/Mẹ về góc nhìn của bạn nhé!</strong><br/>
+                                           Nếu Bố/Mẹ thấy lập luận của bạn thuyết phục, bạn sẽ nhận thêm <strong>⭐ Sao thưởng (+${reb.points || 15} điểm)</strong>!
                                          </div>`
                                   }
                                 `
@@ -1159,7 +1181,7 @@
         ${
           !isQuizSubmitted
             ? `<button class="btn ${allAnswered ? "btn-emerald" : "btn-outline"}" onclick="App.submitQuiz('${lesson.id}')">
-                📩 Nộp bài &amp; Xem đáp án
+                📩 Gửi lựa chọn &amp; Khám phá góc nhìn
               </button>`
             : ""
         }
@@ -1647,50 +1669,50 @@
         ${subBar}
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="tag tag-amber">⚖️ Phản biện của ${escapeHtml(profile.name)}</span>
+            <span class="tag tag-amber">⚖️ Góc nhìn riêng của ${escapeHtml(profile.name)}</span>
             <span class="tag tag-green">⭐ Đã thưởng: ${pState.rebuttalStars || 0} sao</span>
           </div>
-          <h2 style="margin-top:8px;">Quyết định của Bố/Mẹ</h2>
-          <p class="muted">Nếu sau khi trao đổi bạn thấy lập luận của con thuyết phục, bấm <strong>⭐ Đồng ý</strong> để cộng điểm và thưởng sao phản biện cho con.</p>
+          <h2 style="margin-top:8px;">Trao đổi góc nhìn cùng Bố/Mẹ</h2>
+          <p class="muted">Mọi lựa chọn đều là ý kiến và xu hướng cá nhân. Nếu sau khi trao đổi bạn thấy lập luận của con sâu sắc, bấm <strong>⭐ Ghi nhận góc nhìn của con</strong> để thưởng thêm điểm &amp; sao.</p>
           ${
             rebList.length
               ? rebList
                   .map((r) => {
                     const statusBadge =
                       r.parentDecision === "approved"
-                        ? `<span class="tag tag-green">✅ Đã đồng ý • Thưởng sao</span>`
+                        ? `<span class="tag tag-green">✅ Ghi nhận góc nhìn • Thưởng sao</span>`
                         : r.parentDecision === "rejected"
-                        ? `<span class="tag tag-blue">📘 Giữ đáp án app</span>`
-                        : `<span class="tag tag-rose">⏳ Chờ Bố/Mẹ quyết định</span>`;
+                        ? `<span class="tag tag-blue">📘 Nghiêng về ý hay gợi ý</span>`
+                        : `<span class="tag tag-rose">⏳ Chờ Bố/Mẹ trao đổi</span>`;
                     return `
                       <div class="quiz-q" style="${r.parentDecision === "pending" ? "border-color:var(--amber); background:#fffdf5;" : ""}">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                           <div class="quiz-q-title" style="margin:0;">${escapeHtml(r.dayLabel)}: ${escapeHtml(r.lessonTitle)}</div>
                           ${statusBadge}
                         </div>
-                        <p style="font-size:13px; margin-bottom:6px;"><strong>Câu hỏi:</strong> ${escapeHtml(r.questionText)}</p>
-                        <p class="muted" style="font-size:12px; margin-bottom:4px;">• <strong>Bé chọn:</strong> ${escapeHtml(r.chosenText)}</p>
-                        <p class="muted" style="font-size:12px; margin-bottom:6px;">• <strong>App gợi ý:</strong> ${escapeHtml(r.bestText)}</p>
+                        <p style="font-size:13px; margin-bottom:6px;"><strong>Tình huống:</strong> ${escapeHtml(r.questionText)}</p>
+                        <p class="muted" style="font-size:12px; margin-bottom:4px;">• <strong>Xu hướng bé chọn:</strong> ${escapeHtml(r.chosenText)}</p>
+                        <p class="muted" style="font-size:12px; margin-bottom:6px;">• <strong>✨ Ý hay gợi ý:</strong> ${escapeHtml(r.bestText)}</p>
                         <div class="theory-box" style="margin:6px 0; border-left-color:var(--primary);">
-                          <strong>🗣️ Lý lẽ phản biện của con:</strong><br/>"${escapeHtml(r.text)}"
+                          <strong>🗣️ Lý lẽ &amp; góc nhìn của con:</strong><br/>"${escapeHtml(r.text)}"
                         </div>
                         <div class="rebuttal-ai-reply" style="margin-bottom:8px;">
-                          <strong>🤖 Giải thích của AI:</strong><br/>${escapeHtml(r.aiExplanation)}
+                          <strong>🤖 Trao đổi của AI:</strong><br/>${escapeHtml(r.aiExplanation)}
                         </div>
                         <input type="text" id="parentRebNote_${r.key}" value="${escapeHtml(r.parentNote || "")}" placeholder="Lời nhắn ngắn của Bố/Mẹ cho con (tùy chọn)..." style="font-size:13px; margin-bottom:8px;" />
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
                           <button class="btn ${r.parentDecision === "approved" ? "btn-emerald" : "btn-primary"} btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'approved')">
-                            ⭐ Đồng ý với con (+${r.points || 15}đ &amp; Sao thưởng)
+                            ⭐ Ghi nhận góc nhìn con (+${r.points || 15}đ &amp; Sao)
                           </button>
                           <button class="btn btn-outline btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'rejected')">
-                            📘 Chưa đồng ý
+                            📘 Nghiêng về ý hay gợi ý
                           </button>
                         </div>
                       </div>
                     `;
                   })
                   .join("")
-              : `<div class="theory-box">Chưa có câu phản biện nào của ${escapeHtml(profile.name)} đang chờ Bố/Mẹ phân xử.</div>`
+              : `<div class="theory-box">Chưa có góc nhìn riêng nào của ${escapeHtml(profile.name)} đang chờ Bố/Mẹ trao đổi thêm.</div>`
           }
         </div>
       `;
@@ -1886,7 +1908,7 @@
                       <li><strong>Khơi gợi Tò mò:</strong> Đặt nghịch lý/tình huống kích thích bé tự suy đoán trước khi học.</li>
                       <li><strong>Lý thuyết Siêu gọn:</strong> Chốt 2–3 ý cốt lõi theo độ tuổi (${escapeHtml(profile.band.label)}).</li>
                       <li><strong>Dẫn chứng Trực quan:</strong> Tranh minh họa + câu chuyện thực tế giúp bé dễ liên hệ.</li>
-                      <li><strong>Trắc nghiệm Phản xạ &amp; Phản biện:</strong> Bé chọn hết mới nộp; nếu trả lời khác đáp án gợi ý có thể viết lý lẽ phản biện với AI và trao đổi với Bố/Mẹ.</li>
+                      <li><strong>Tình huống Xu hướng &amp; Góc nhìn:</strong> Không chấm đúng/sai cứng nhắc; bé chọn xu hướng của mình, tham khảo "một ý hay" và có thể chia sẻ lập luận riêng với AI hoặc Bố/Mẹ.</li>
                       <li><strong>Thực hành Đời thực &amp; Câu hỏi mở:</strong> Nhiệm vụ ngắn cùng gia đình để chuyển hóa thành thói quen.</li>
                     </ol>
                     ${
@@ -1919,7 +1941,7 @@
                     <div style="font-weight:800; font-size:13.5px; color:var(--text-main);">✅ ${escapeHtml(lg.dayLabel)}: ${escapeHtml(lg.title)}</div>
                     <div class="lesson-log-meta">
                       <span>🕒 ${escapeHtml(lg.completedAt || lg.dateStr)}</span>
-                      <span>🎯 Trắc nghiệm: <strong>${lg.quizBestCount || 0}/${lg.quizTotal || 0}</strong> • 🏆 +${lg.pointsEarned || 0}đ</span>
+                      <span>🧭 Trùng ý hay: <strong>${lg.quizBestCount || 0}/${lg.quizTotal || 0}</strong> • 🏆 +${lg.pointsEarned || 0}đ</span>
                     </div>
                     ${lg.openAnswer ? `<div style="font-size:12px; color:var(--text-soft); margin-top:5px;">💬 <em>"${escapeHtml(lg.openAnswer)}"</em></div>` : ""}
                   </div>`
@@ -3099,7 +3121,7 @@
       showToast("🔒 Mỗi ngày chỉ học 1 bài mới — hẹn con ngày mai mở khóa nhé!");
     },
     warnSubmitQuiz() {
-      showToast("📩 Con hãy chọn đáp án và bấm 'Nộp bài trắc nghiệm' trước nhé!");
+      showToast("📩 Con hãy chọn góc nhìn và bấm 'Gửi lựa chọn & Khám phá góc nhìn' trước nhé!");
     },
     selectQuizOption(lessonId, qIdx, optIdx) {
       const pState = getPState();
@@ -3113,10 +3135,10 @@
       if (pState.quizSubmitted[lessonId]) return;
       const lesson = getAvailableLessons().find((l) => l.id === lessonId);
       const allAnswered = lesson.quiz.every((_, idx) => pState.quizAnswers[`${lesson.id}_q${idx}`] !== undefined);
-      if (!allAnswered) return showToast("Con hãy chọn đủ đáp án cho tất cả các câu trước khi nộp nhé!");
+      if (!allAnswered) return showToast("Con hãy chọn góc nhìn cho tất cả các tình huống trước khi gửi nhé!");
 
       const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
-      let correctCount = 0;
+      let ideaMatchCount = 0;
       let earnedTotal = 0;
 
       lesson.quiz.forEach((qObj, qIdx) => {
@@ -3124,29 +3146,35 @@
         const opt = qObj.options[chosenIdx];
         pState.quizAttempts += 1;
         earned.attempts += 1;
+        const cat = qObj.category || "curiosity";
         if (opt && opt.best) {
-          correctCount += 1;
+          ideaMatchCount += 1;
           pState.quizBestCount += 1;
           earned.bestCount += 1;
           const pts = qObj.points || 15;
-          const cat = qObj.category || "curiosity";
           pState.scores[cat] += pts;
           earned[cat] += pts;
           earnedTotal += pts;
+        } else if (opt) {
+          // Ghi nhận tinh thần dám bày tỏ quan điểm/xu hướng riêng thay vì 0 điểm kiểu đúng/sai
+          const voicePts = 5;
+          pState.scores[cat] += voicePts;
+          earned[cat] += voicePts;
+          earnedTotal += voicePts;
         }
       });
 
       pState.lessonEarned[lessonId] = earned;
       pState.quizSubmitted[lessonId] = true;
       saveState({ syncCloud: true });
-      showToast(`Đã nộp bài! Con đúng ${correctCount}/${lesson.quiz.length} câu (+${earnedTotal} điểm)!`);
+      showToast(`✨ Đã ghi nhận góc nhìn của con! Có ${ideaMatchCount}/${lesson.quiz.length} lựa chọn trùng ý hay gợi ý (+${earnedTotal} điểm)!`);
       render();
     },
     async analyzeQuizRebuttal(lessonId, qIdx) {
       const ansKey = `${lessonId}_q${qIdx}`;
       const inputEl = document.getElementById(`rebuttalInput_${ansKey}`);
       const text = (inputEl ? inputEl.value : "").trim();
-      if (!text) return showToast("Con hãy viết lý lẽ phản biện của mình trước khi bấm Phân tích nhé!");
+      if (!text) return showToast("Con hãy viết suy nghĩ của mình về lựa chọn này trước khi bấm Trao đổi nhé!");
 
       const profile = getProfile();
       if (!profile) return;
@@ -3264,7 +3292,7 @@
         }
         reb.parentDecision = "rejected";
         pState.lessonEarned[lessonId] = earned;
-        showToast("📘 Đã ghi nhận quyết định giữ nguyên đáp án bài học.");
+        showToast("📘 Đã ghi nhận trao đổi cùng con (nghiêng về ý hay gợi ý).");
       }
 
       saveState({ syncCloud: true });

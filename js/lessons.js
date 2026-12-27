@@ -267,7 +267,7 @@ window.AppData = {
           points: 15,
           q: "Khi con đang rất tức giận vì em làm đổ tháp xếp hình, cách nào giúp con bình tĩnh nhất?",
           options: [
-            { text: "Hít thở sâu 3 cái và nói: 'Con đang giận vì tháp bị đổ!'", best: true, feedback: "Giỏi lắm! (+15 điểm Thấu hiểu) Nói ra cảm xúc giúp cơn giận dịu xuống rất nhanh." },
+            { text: "Hít thở sâu 3 cái và nói: 'Con đang giận vì tháp bị đổ!'", best: true, feedback: "Một ý rất hay! (+15 điểm Thấu hiểu) Nói ra cảm xúc giúp cơn giận dịu xuống rất nhanh." },
             { text: "Đẩy em ngã hoặc ném đồ chơi đi.", best: false, feedback: "Ném đồ dễ làm đau em và đồ chơi cũng bị hỏng thêm đấy." }
           ]
         }
@@ -309,7 +309,7 @@ window.AppData = {
           q: "Câu nào sau đây là SỰ THẬT?",
           options: [
             { text: "Món phở ngon hơn hẳn bún chả.", best: false, feedback: "Đây là cảm nhận khẩu vị của từng người (Ý kiến). Có bạn lại thích bún chả hơn đấy!" },
-            { text: "Hôm nay lớp 3A có 32 bạn đi học.", best: true, feedback: "Chính xác! (+15 điểm Thám tử) Vì ta có thể đếm từng bạn để kiểm chứng rõ ràng." },
+            { text: "Hôm nay lớp 3A có 32 bạn đi học.", best: true, feedback: "Một nhận xét rất sắc bén! (+15 điểm Thám tử) Vì ta có thể đếm từng bạn để kiểm chứng rõ ràng." },
             { text: "Môn Toán khó hơn môn Tiếng Việt.", best: false, feedback: "Mỗi bạn thấy một môn dễ hoặc khó khác nhau — nên đây là Ý kiến nhé." }
           ]
         },
@@ -371,7 +371,7 @@ window.AppData = {
           q: "Khi thấy một bạn đứng một mình ở góc sân trường, tay ôm chặt áo khoác và nhìn xuống đất, bạn ấy có thể đang cảm thấy gì nhất?",
           options: [
             { text: "Đang thấy rất tự hào và muốn ra lệnh cho mọi người.", best: false, feedback: "Người tự tin thường ngẩng cao đầu và ánh mắt cởi mở hơn." },
-            { text: "Đang hơi hồi hộp, ngại ngùng hoặc chưa quen ai.", best: true, feedback: "Chính xác! (+15 điểm Thấu hiểu) Con đã đọc được ngôn ngữ cơ thể rất tinh tế." },
+            { text: "Đang hơi hồi hộp, ngại ngùng hoặc chưa quen ai.", best: true, feedback: "Một góc nhìn rất tinh tế! (+15 điểm Thấu hiểu) Con đã đọc được ngôn ngữ cơ thể rất nhạy bén." },
             { text: "Đang giận dữ muốn đánh nhau.", best: false, feedback: "Tư thế thu mình, nhìn xuống thường là dấu hiệu của sự rụt rè hoặc buồn bã." }
           ]
         },
@@ -432,7 +432,7 @@ window.AppData = {
           points: 15,
           q: "Câu hỏi 'Nếu… thì sao?' nào giúp con tránh làm bạn buồn?",
           options: [
-            { text: "'Nếu mình lấy giấu cục tẩy của bạn để trêu, lát nữa bạn khóc thì sao?'", best: true, feedback: "Đúng rồi! (+15 điểm Thấu hiểu) Nghĩ trước hậu quả cảm xúc giúp ta trở thành người tử tế và sâu sắc." },
+            { text: "'Nếu mình lấy giấu cục tẩy của bạn để trêu, lát nữa bạn khóc thì sao?'", best: true, feedback: "Một ý rất hay! (+15 điểm Thấu hiểu) Nghĩ trước hậu quả cảm xúc giúp ta trở thành người tử tế và sâu sắc." },
             { text: "'Nếu mình ăn hết cái bánh này thì có no không?'", best: false, feedback: "Câu này cũng thú vị, nhưng chưa liên quan đến cảm xúc của bạn bè." }
           ]
         }
@@ -483,7 +483,7 @@ window.AppData = {
           points: 15,
           q: "Vì sao Nam chỉ cần nói 'Tớ không chơi trò đó đâu' mà bạn khác cũng đổi ý theo?",
           options: [
-            { text: "Vì trong nhóm thường có bạn cũng thấy sai nhưng đang ngại làm người đầu tiên lên tiếng!", best: true, feedback: "Chính xác! (+15 điểm Tâm lý xã hội) Chỉ cần 1 người giữ vững la bàn, những người khác sẽ có thêm can đảm." },
+            { text: "Vì trong nhóm thường có bạn cũng thấy sai nhưng đang ngại làm người đầu tiên lên tiếng!", best: true, feedback: "Một góc nhìn rất sâu sắc! (+15 điểm Tâm lý xã hội) Chỉ cần 1 người giữ vững la bàn, những người khác sẽ có thêm can đảm." },
             { text: "Vì Nam to khỏe nhất lớp.", best: false, feedback: "Sức mạnh của sự điềm tĩnh và lẽ phải mạnh hơn cơ bắp nhiều lần." }
           ]
         }
@@ -563,7 +563,7 @@ window.AppData = {
           points: 20,
           q: "Dấu hiệu nào cho thấy một người đang bị 'Thiên kiến xác nhận' chi phối?",
           options: [
-            { text: "Chỉ đọc các bình luận đồng tình với mình và chặn mọi góc nhìn khác mà không kiểm chứng nguồn tin.", best: true, feedback: "Chính xác! (+20 điểm Phản biện) Đây là vòng lặp nguy hiểm nhất khiến ta mất khả năng nhìn khách quan." },
+            { text: "Chỉ đọc các bình luận đồng tình với mình và chặn mọi góc nhìn khác mà không kiểm chứng nguồn tin.", best: true, feedback: "Một phát hiện rất sắc sảo! (+20 điểm Phản biện) Đây là vòng lặp dễ khiến ta mất đi cái nhìn khách quan nhất." },
             { text: "Đặt câu hỏi về nguồn dữ liệu của cả hai phía trước khi phát biểu.", best: false, feedback: "Đó lại là biểu hiện rất tốt của tư duy phản biện tỉnh táo." }
           ]
         }
@@ -644,7 +644,7 @@ window.AppData = {
           q: "Theo con, mục đích chính của đồng tiền là gì?",
           options: [
             { text: "Để tích thật nhiều khoe với bạn bè xem ai giàu hơn.", best: false, feedback: "Tiền dùng để khoe khoang sẽ biến con người thành nô lệ của sự so sánh." },
-            { text: "Là công cụ trao đổi giá trị giúp mọi người mua được thứ mình cần và trả công cho người lao động.", best: true, feedback: "Chính xác! (+15 điểm Thám tử) Tiền là công cụ phục vụ cuộc sống, không phải thước đo giá trị con người." }
+            { text: "Là công cụ trao đổi giá trị giúp mọi người mua được thứ mình cần và trả công cho người lao động.", best: true, feedback: "Một góc nhìn rất vững vàng! (+15 điểm Thám tử) Tiền là công cụ phục vụ cuộc sống, không phải thước đo giá trị con người." }
           ]
         },
         {
@@ -652,7 +652,7 @@ window.AppData = {
           points: 15,
           q: "Món nào thuộc nhóm CẦN THIẾT (Needs)?",
           options: [
-            { text: "Đôi giày thể thao mới vừa chân để chạy giờ Thể dục.", best: true, feedback: "Đúng rồi! (+15 điểm Phản biện) Giày vừa chân bảo vệ sức khỏe khi vận động." },
+            { text: "Đôi giày thể thao mới vừa chân để chạy giờ Thể dục.", best: true, feedback: "Một lựa chọn rất hợp lý! (+15 điểm Phản biện) Giày vừa chân bảo vệ sức khỏe khi vận động." },
             { text: "Chiếc móc khóa hình rồng phiên bản giới hạn vì bạn lớp bên cũng có.", best: false, feedback: "Đây là Mong muốn (lại còn bị ảnh hưởng bởi sự so sánh với bạn nữa đấy!)." }
           ]
         }
@@ -692,7 +692,7 @@ window.AppData = {
           points: 20,
           q: "Quy tắc 'Chờ đợi 48 giờ' giúp con tránh nguy cơ nào khi dùng tiền?",
           options: [
-            { text: "Tránh mua đồ theo cơn bốc đồng nhất thời rồi về nhà vứt xó.", best: true, feedback: "Chuẩn xác! (+20 điểm Tâm lý học) Quảng cáo và cảm xúc nhất thời hay đánh lừa chúng ta — chờ đợi giúp lý trí quay lại." },
+            { text: "Tránh mua đồ theo cơn bốc đồng nhất thời rồi về nhà vứt xó.", best: true, feedback: "Một góc nhìn rất sâu sắc! (+20 điểm Tâm lý học) Quảng cáo và cảm xúc nhất thời hay đánh lừa chúng ta — chờ đợi giúp lý trí quay lại." },
             { text: "Giúp cửa hàng tăng giá lên.", best: false, feedback: "Không đâu, chờ 2 ngày giúp con kiểm tra xem mình có thực sự cần món đó không!" }
           ]
         }
