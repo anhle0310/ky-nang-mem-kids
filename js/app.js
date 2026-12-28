@@ -50,6 +50,14 @@
   let draftRepoLessonMeta = null;
 
   // Trạng thái Trình tạo Bộ Giáo Trình mới (chỉ giữ trong RAM)
+  const CURRICULUM_COUNT_PRESETS = [
+    { count: 3, label: "3 bài", sub: "Mini" },
+    { count: 5, label: "5 bài", sub: "Nhanh" },
+    { count: 7, label: "7 bài", sub: "1 tuần" },
+    { count: 14, label: "14 bài", sub: "2 tuần" },
+    { count: 21, label: "21 bài", sub: "3 tuần" },
+    { count: 28, label: "28 bài", sub: "4 tuần" }
+  ];
   let editingCurriculumId = null; // null | "NEW" | "<curriculumId>"
   let draftCurriculum = null;
   let curriculumPickerOpen = false;
@@ -57,7 +65,9 @@
   let curriculumPickerAgeFilter = "MATCH";
   let curriculumPickerSelectedIds = [];
   let aiBusyCurriculum = false;
-  let aiCurriculumCount = 3;
+  let aiCurriculumProgressText = "";
+  let aiCurriculumCancelRequested = false;
+  let aiCurriculumCount = 7;
   let aiCurriculumFocus = "";
 
   // Trạng thái Hộp thư phản hồi của Bố/Mẹ ở Góc Bé
@@ -174,6 +184,8 @@
       lastCompletedLessonId: null,
       dailyUnlockOverride: false,
       lessonLogs: [],
+      lessonResetAt: {},
+      lessonActivityAt: {},
       updatedAt: 0,
       lastResetAt: 0
     };
@@ -192,6 +204,8 @@
       parentRatings: p.parentRatings || {},
       customOpenQuestions: p.customOpenQuestions || {},
       quizRebuttals: p.quizRebuttals || {},
+      lessonResetAt: p.lessonResetAt && typeof p.lessonResetAt === "object" ? p.lessonResetAt : {},
+      lessonActivityAt: p.lessonActivityAt && typeof p.lessonActivityAt === "object" ? p.lessonActivityAt : {},
       rebuttalStars: p.rebuttalStars || 0,
       customRewards:
         Array.isArray(p.customRewards) && p.customRewards.length > 0
@@ -2959,10 +2973,29 @@
             <label class="form-label" style="margin:0;">5. Danh sách bài học trong Bộ (${lessons.length} bài)</label>
           </div>
 
+          <div class="curr-preset-box">
+            <div class="curr-preset-label">📅 Chọn số lượng bài muốn tạo nhanh (theo tuần):</div>
+            <div class="curr-preset-grid">
+              ${CURRICULUM_COUNT_PRESETS.map(
+                (p) => `
+                  <button
+                    type="button"
+                    class="curr-preset-chip ${aiCurriculumCount === p.count ? "active" : ""}"
+                    ${aiBusyCurriculum ? "disabled" : ""}
+                    onclick="App.setAiCurriculumCount(${p.count})"
+                  >
+                    <strong>${escapeHtml(p.label)}</strong>
+                    <span>${escapeHtml(p.sub)}</span>
+                  </button>
+                `
+              ).join("")}
+            </div>
+          </div>
+
           <div class="curr-builder-tools">
-            <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateCurriculumLesson()">➕ Soạn bài mới</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.toggleCurriculumLessonPicker()">${curriculumPickerOpen ? "✕ Đóng Kho chọn" : "📚 Chọn bài từ Kho"}</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.autoSuggestCurriculumLessons()">⚡ Gợi ý nhanh 5 bài</button>
+            <button type="button" class="btn btn-emerald btn-sm" ${aiBusyCurriculum ? "disabled" : ""} onclick="App.startCreateCurriculumLesson()">➕ Soạn bài mới</button>
+            <button type="button" class="btn btn-primary btn-sm" ${aiBusyCurriculum ? "disabled" : ""} onclick="App.toggleCurriculumLessonPicker()">${curriculumPickerOpen ? "✕ Đóng Kho chọn" : "📚 Chọn bài từ Kho"}</button>
+            <button type="button" class="btn btn-outline btn-sm" ${aiBusyCurriculum ? "disabled" : ""} onclick="App.autoSuggestCurriculumLessons(${aiCurriculumCount})">⚡ Gợi ý nhanh ${aiCurriculumCount} bài</button>
           </div>
 
           <div class="curr-ai-box">
@@ -2973,18 +3006,31 @@
             ${
               hasKey
                 ? `<div class="repo-form-row" style="margin-bottom:6px;">
-                    <select id="aiCurrCountSelect" onchange="App.setAiCurriculumCount(this.value)" style="margin-bottom:0; font-size:12.5px;">
-                      <option value="2" ${aiCurriculumCount === 2 ? "selected" : ""}>Soạn thêm 2 bài</option>
-                      <option value="3" ${aiCurriculumCount === 3 ? "selected" : ""}>Soạn thêm 3 bài</option>
-                      <option value="5" ${aiCurriculumCount === 5 ? "selected" : ""}>Soạn thêm 5 bài</option>
+                    <select id="aiCurrCountSelect" ${aiBusyCurriculum ? "disabled" : ""} onchange="App.setAiCurriculumCount(this.value)" style="margin-bottom:0; font-size:12.5px;">
+                      ${CURRICULUM_COUNT_PRESETS.map(
+                        (p) => `<option value="${p.count}" ${aiCurriculumCount === p.count ? "selected" : ""}>Tạo ${p.label} (${p.sub})</option>`
+                      ).join("")}
                     </select>
                     <button type="button" class="btn btn-primary btn-sm" ${aiBusyCurriculum ? "disabled" : ""} onclick="App.generateCurriculumWithAI()">
                       ${aiBusyCurriculum ? '<span class="spinner-inline"></span> Đang soạn...' : `✨ AI Soạn ${aiCurriculumCount} bài`}
                     </button>
                   </div>
-                  <input type="text" id="aiCurrFocusInput" value="${escapeHtml(aiCurriculumFocus)}" placeholder="Yêu cầu thêm cho AI (VD: ưu tiên giao tiếp, lồng ghép truyện trinh thám)..." style="margin-bottom:0; font-size:12.5px;" />`
+                  ${
+                    aiCurriculumCount >= 14 && !aiBusyCurriculum
+                      ? `<div class="muted" style="font-size:11.5px; margin-bottom:6px;">ℹ️ Gói ${aiCurriculumCount} bài sẽ tự chia thành <strong>${Math.ceil(aiCurriculumCount / 7)} đợt × 7 bài (theo từng tuần)</strong> để đảm bảo nội dung sâu và chống trùng lặp.</div>`
+                      : ""
+                  }
+                  ${
+                    aiBusyCurriculum && aiCurriculumProgressText
+                      ? `<div class="curr-ai-progress">
+                          <span>⏳ ${escapeHtml(aiCurriculumProgressText)}</span>
+                          <button type="button" class="btn btn-outline btn-sm" style="min-height:26px; padding:2px 8px; font-size:11px; color:var(--rose); border-color:var(--rose);" onclick="App.cancelAiCurriculumGeneration()">${aiCurriculumCancelRequested ? "Đang dừng..." : "⏹️ Dừng"}</button>
+                        </div>`
+                      : ""
+                  }
+                  <input type="text" id="aiCurrFocusInput" value="${escapeHtml(aiCurriculumFocus)}" ${aiBusyCurriculum ? "disabled" : ""} placeholder="Yêu cầu thêm cho AI (VD: ưu tiên giao tiếp, lồng ghép truyện trinh thám)..." style="margin-bottom:0; font-size:12.5px;" />`
                 : `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span class="muted" style="font-size:12px;">Gắn Gemini API Key để AI tự soạn nhanh nhiều bài chuẩn hóa theo hồ sơ bé (hoặc bạn có thể tự soạn / chọn từ Kho 100% offline).</span>
+                    <span class="muted" style="font-size:12px;">Gắn Gemini API Key để AI tự soạn nhanh ${aiCurriculumCount} bài chuẩn hóa theo hồ sơ bé (hoặc bấm <strong>⚡ Gợi ý nhanh ${aiCurriculumCount} bài</strong> ở trên để ghép từ Kho 100% offline).</span>
                     <button type="button" class="btn btn-outline btn-sm" onclick="App.goToAiSettings()">🔑 Cài AI</button>
                   </div>`
             }
@@ -3709,13 +3755,28 @@
     // Sub-tab: today
     const currentLesson = getCurrentLesson(profile, pState);
     const lockedToday = isDailyLocked(pState);
-    const resetTargetId = pState.lastCompletedLessonId || (currentLesson ? currentLesson.id : null);
+    const hasLessonData = (lid) => {
+      if (!lid) return false;
+      const hasReb = Object.entries(pState.quizRebuttals || {}).some(
+        ([k, r]) => k.startsWith(`${lid}_q`) || (r && r.lessonId === lid)
+      );
+      return (
+        pState.completedLessons.includes(lid) ||
+        !!pState.quizSubmitted[lid] ||
+        !!pState.lessonEarned[lid] ||
+        Boolean((pState.openAnswers || {})[lid]) ||
+        hasReb
+      );
+    };
+    const curHasUnfinishedProgress =
+      currentLesson &&
+      !pState.completedLessons.includes(currentLesson.id) &&
+      hasLessonData(currentLesson.id);
+    const resetTargetId = curHasUnfinishedProgress
+      ? currentLesson.id
+      : pState.lastCompletedLessonId || (currentLesson ? currentLesson.id : null);
     const resetTarget = lessons.find((l) => l.id === resetTargetId) || currentLesson;
-    const hasProgressOnTarget =
-      resetTarget &&
-      (pState.completedLessons.includes(resetTarget.id) ||
-        !!pState.quizSubmitted[resetTarget.id] ||
-        !!pState.lessonEarned[resetTarget.id]);
+    const hasProgressOnTarget = resetTarget && hasLessonData(resetTarget.id);
 
     const syncReady = isCloudSyncReady();
     const cfg = state.cloudSync || defaultCloudSyncConfig();
@@ -5142,6 +5203,8 @@
 
       pState.lessonEarned[lessonId] = earned;
       pState.quizSubmitted[lessonId] = true;
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = Date.now();
       saveState({ syncCloud: true });
       showToast(`✨ Đã ghi nhận góc nhìn của con! Có ${ideaMatchCount}/${lesson.quiz.length} lựa chọn trùng ý hay gợi ý (+${earnedTotal} điểm)!`);
       render();
@@ -5190,8 +5253,11 @@
         parentDecision: null,
         parentNote: "",
         bonusAwarded: false,
-        createdAt: getTodayStr()
+        createdAt: getTodayStr(),
+        updatedAt: Date.now()
       };
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = Date.now();
 
       aiBusyRebuttalKey = ansKey;
       render();
@@ -5221,6 +5287,9 @@
       const reb = (pState.quizRebuttals || {})[ansKey];
       if (!reb) return;
       reb.childDecision = decision;
+      reb.updatedAt = Date.now();
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = reb.updatedAt;
       if (decision === "disagree") {
         reb.parentDecision = "pending";
         showToast("💬 Tuyệt vời! Hãy ra nói chuyện với Bố/Mẹ về câu hỏi này nhé!");
@@ -5248,9 +5317,12 @@
       const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
 
       reb.parentRepliedAt = Date.now();
+      reb.updatedAt = reb.parentRepliedAt;
       reb.parentRepliedAtLabel = formatSyncClock();
       reb.parentName = getActiveParent().name;
       reb.childSeenReply = false;
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = reb.parentRepliedAt;
 
       if (decision === "approved") {
         if (!reb.bonusAwarded) {
@@ -5325,6 +5397,8 @@
       const val = document.getElementById("openAnswerInput").value.trim();
       const pState = getPState();
       pState.openAnswers[lessonId] = val;
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = Date.now();
       saveState({ syncCloud: true });
       showToast("Đã lưu câu trả lời gửi Bố/Mẹ!");
     },
@@ -5376,6 +5450,9 @@
         pState.currentStep = 0;
       }
 
+      pState.lessonActivityAt = pState.lessonActivityAt || {};
+      pState.lessonActivityAt[lessonId] = Date.now();
+
       saveState({
         syncCloud: true,
         immediate: true,
@@ -5413,11 +5490,18 @@
         pState.daysElapsed = Math.max(1, pState.daysElapsed - 1);
       }
       delete pState.quizSubmitted[lessonId];
-      lesson.quiz.forEach((_, idx) => {
-        const k = `${lessonId}_q${idx}`;
-        delete pState.quizAnswers[k];
-        if (pState.quizRebuttals) delete pState.quizRebuttals[k];
+      Object.keys(pState.quizAnswers || {}).forEach((k) => {
+        if (k.startsWith(`${lessonId}_q`)) delete pState.quizAnswers[k];
       });
+      Object.keys(pState.quizRebuttals || {}).forEach((k) => {
+        const r = pState.quizRebuttals[k];
+        if (k.startsWith(`${lessonId}_q`) || (r && r.lessonId === lessonId)) {
+          delete pState.quizRebuttals[k];
+        }
+      });
+      if (Array.isArray(pState.lessonLogs)) {
+        pState.lessonLogs = pState.lessonLogs.filter((lg) => !lg || lg.lessonId !== lessonId);
+      }
       delete pState.openAnswers[lessonId];
       delete pState.parentRatings[lessonId];
       if (pState.lastCompletedLessonId === lessonId) {
@@ -5425,10 +5509,12 @@
         pState.lastCompletedLessonId = null;
         pState.dailyUnlockOverride = false;
       }
+      pState.lessonResetAt = pState.lessonResetAt || {};
+      pState.lessonResetAt[lessonId] = Date.now();
       pState.currentLessonId = lessonId;
       pState.currentStep = 0;
-      saveState({ syncCloud: true });
-      showToast(`🔄 Đã reset "${lesson.dayLabel}" và hoàn lại điểm!`);
+      saveState({ syncCloud: true, childId: profile.id });
+      showToast(`🔄 Đã reset "${lesson.dayLabel}" và xóa sạch phản hồi/điểm của bài này!`);
       render();
     },
     unlockTodayOverride() {
@@ -6280,9 +6366,10 @@
       showToast(`✅ Đã thêm ${added} bài từ Kho vào bộ giáo trình!`);
       render();
     },
-    autoSuggestCurriculumLessons() {
+    autoSuggestCurriculumLessons(requestedCount) {
       if (!draftCurriculum) return;
       this._syncCurriculumDraftFromDom();
+      const targetCount = Math.max(1, Math.min(28, Number(requestedCount) || aiCurriculumCount || 7));
       const catalog = getMasterLessonCatalog();
       const allLessons = catalog.map((it) => it.lesson);
       let ranked = allLessons;
@@ -6304,7 +6391,7 @@
       const existingSrc = new Set((draftCurriculum.lessons || []).map((l) => l.sourceLessonId || l.id));
       const picks = ranked
         .filter((l) => !existingSrc.has(l.id) && !existingKeys.has(l.topicKey || Advisor.normalizeTopicKey(l.title)))
-        .slice(0, 5);
+        .slice(0, targetCount);
 
       if (!picks.length) {
         return showToast("ℹ️ Các bài phù hợp nhất đã có sẵn trong bộ giáo trình này!");
@@ -6312,21 +6399,35 @@
 
       const now = Date.now();
       draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+      const useWeekLabel = targetCount >= 7 || draftCurriculum.lessons.length + picks.length >= 7;
       picks.forEach((orig, i) => {
         const clone = JSON.parse(JSON.stringify(orig));
         const nextNum = draftCurriculum.lessons.length + 1;
+        const weekNum = Math.ceil(nextNum / 7);
         clone.id = `cl_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`;
         clone.sourceLessonId = orig.id;
         clone.isCurriculumLesson = true;
-        clone.dayLabel = `Bài ${nextNum}`;
+        clone.week = weekNum;
+        clone.dayLabel = useWeekLabel ? `Tuần ${weekNum} • Bài ${nextNum}` : `Bài ${nextNum}`;
         draftCurriculum.lessons.push(clone);
       });
-      showToast(`⚡ Đã gợi ý & thêm ${picks.length} bài phù hợp nhất vào bộ giáo trình!`);
+      if (picks.length < targetCount) {
+        showToast(`⚡ Đã thêm ${picks.length}/${targetCount} bài phù hợp từ Kho (đã chọn hết bài phù hợp tuổi — có thể soạn thêm hoặc dùng AI cho đủ ${targetCount} bài)!`);
+      } else {
+        showToast(`⚡ Đã gợi ý & thêm ${picks.length} bài phù hợp nhất vào bộ giáo trình!`);
+      }
       render();
     },
     setAiCurriculumCount(val) {
       this._syncCurriculumDraftFromDom();
-      aiCurriculumCount = Math.max(2, Math.min(5, Number(val) || 3));
+      const allowed = CURRICULUM_COUNT_PRESETS.map((p) => p.count);
+      const num = Number(val) || 7;
+      aiCurriculumCount = allowed.includes(num) ? num : Math.max(1, Math.min(28, num));
+      render();
+    },
+    cancelAiCurriculumGeneration() {
+      if (!aiBusyCurriculum) return;
+      aiCurriculumCancelRequested = true;
       render();
     },
     async generateCurriculumWithAI() {
@@ -6364,45 +6465,96 @@
           ? sourceNotice.changes.map((c) => `- ${c.label}: ${c.from} → ${c.to}`).join("\n")
           : "";
 
-      const existingTitles = [
-        ...(draftCurriculum.lessons || []).map((l) => l.title),
-        ...getMasterLessonCatalog().map((it) => it.lesson.title)
-      ].slice(0, 45);
+      const totalRequested = Math.max(1, Math.min(28, Number(aiCurriculumCount) || 7));
+      const batchSizes = [];
+      let rem = totalRequested;
+      while (rem > 0) {
+        const chunk = Math.min(7, rem);
+        batchSizes.push(chunk);
+        rem -= chunk;
+      }
+      const weekStageHints = [
+        "Nền tảng nhận thức bản thân, gọi tên cảm xúc & thói quen đặt câu hỏi tò mò",
+        "Kỹ năng giao tiếp, lắng nghe chủ động, đồng cảm & ứng xử hài hòa với bạn bè/gia đình",
+        "Tư duy phản biện đa chiều, bản lĩnh trước áp lực nhóm & xử lý tình huống khó",
+        "Nhân cách, ranh giới lành mạnh, trách nhiệm xã hội & tổng kết ứng dụng đời thực"
+      ];
 
       aiBusyCurriculum = true;
-      render();
+      aiCurriculumCancelRequested = false;
+      let totalAdded = 0;
+      const totalBatches = batchSizes.length;
+      const useWeekLabel = totalRequested >= 7 || ((draftCurriculum.lessons || []).length + totalRequested >= 7);
+
       try {
-        const res = await Advisor.generateCurriculumPackWithAI(
-          state.geminiApiKey,
-          targetContext,
-          {
-            lessonCount: aiCurriculumCount,
-            curriculumTitle: draftCurriculum.title || "Bộ giáo trình kỹ năng mềm mới",
-            focusNote: aiCurriculumFocus || draftCurriculum.description || "",
-            recentChangesText,
-            minAge,
-            maxAge
-          },
-          existingTitles,
-          state.geminiModel
-        );
-        if (!res.lessons || !res.lessons.length) {
-          throw new Error("AI không trả về danh sách bài học hợp lệ.");
+        for (let bIdx = 0; bIdx < totalBatches; bIdx++) {
+          if (aiCurriculumCancelRequested || !draftCurriculum) break;
+          const batchSize = batchSizes[bIdx];
+          const weekNum = Math.floor((draftCurriculum.lessons || []).length / 7) + 1;
+          aiCurriculumProgressText =
+            totalBatches > 1
+              ? `Đang soạn Tuần ${bIdx + 1}/${totalBatches} (đã xong ${totalAdded}/${totalRequested} bài)...`
+              : `Đang soạn ${batchSize} bài bằng AI...`;
+          render();
+
+          const existingTitles = Array.from(
+            new Set([
+              ...(draftCurriculum.lessons || []).map((l) => l.title),
+              ...getMasterLessonCatalog().map((it) => it.lesson.title)
+            ])
+          ).slice(0, 70);
+
+          const res = await Advisor.generateCurriculumPackWithAI(
+            state.geminiApiKey,
+            targetContext,
+            {
+              lessonCount: batchSize,
+              curriculumTitle: draftCurriculum.title || "Bộ giáo trình kỹ năng mềm mới",
+              focusNote: aiCurriculumFocus || draftCurriculum.description || "",
+              recentChangesText,
+              weekNumber: bIdx + 1,
+              totalWeeks: totalBatches,
+              stageHint: weekStageHints[bIdx % weekStageHints.length],
+              minAge,
+              maxAge
+            },
+            existingTitles,
+            state.geminiModel
+          );
+          if (!res.lessons || !res.lessons.length) {
+            throw new Error(`AI không trả về danh sách bài học hợp lệ ở đợt ${bIdx + 1}.`);
+          }
+          if (!draftCurriculum) break;
+          draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+          res.lessons.forEach((l) => {
+            const nextNum = draftCurriculum.lessons.length + 1;
+            const w = Math.ceil(nextNum / 7);
+            l.week = w;
+            l.dayLabel = useWeekLabel ? `Tuần ${w} • Bài ${nextNum}` : `Bài ${nextNum}`;
+            draftCurriculum.lessons.push(l);
+            totalAdded += 1;
+          });
+          if (!draftCurriculum.description && res.description) {
+            draftCurriculum.description = res.description;
+          }
+          render();
         }
-        draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
-        const baseCount = draftCurriculum.lessons.length;
-        res.lessons.forEach((l, i) => {
-          l.dayLabel = `Bài ${baseCount + i + 1}`;
-          draftCurriculum.lessons.push(l);
-        });
-        if (!draftCurriculum.description && res.description) {
-          draftCurriculum.description = res.description;
+
+        if (aiCurriculumCancelRequested) {
+          showToast(`⏹️ Đã dừng — giữ lại ${totalAdded} bài AI vừa soạn vào bộ giáo trình!`);
+        } else {
+          showToast(`✨ AI đã soạn xong ${totalAdded} bài vào bộ giáo trình!`);
         }
-        showToast(`✨ AI đã soạn thêm ${res.lessons.length} bài vào bộ giáo trình!`);
       } catch (err) {
-        showToast("❌ Lỗi AI soạn bộ giáo trình: " + err.message);
+        if (totalAdded > 0) {
+          showToast(`⚠️ Đã soạn được ${totalAdded}/${totalRequested} bài trước khi gặp lỗi: ${err.message}`);
+        } else {
+          showToast("❌ Lỗi AI soạn bộ giáo trình: " + err.message);
+        }
       } finally {
         aiBusyCurriculum = false;
+        aiCurriculumProgressText = "";
+        aiCurriculumCancelRequested = false;
         render();
       }
     },

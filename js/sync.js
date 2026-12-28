@@ -178,17 +178,74 @@ window.CloudSync = {
 
     const merged = ensureShapeFn(JSON.parse(JSON.stringify(primary)));
 
+    // Ghép dấu mốc reset riêng từng bài học (lessonResetAt) và dấu mốc hoạt động từng bài (lessonActivityAt)
+    const mergedResetAt = {};
+    const resetKeys = new Set([
+      ...Object.keys((secondary && secondary.lessonResetAt) || {}),
+      ...Object.keys((primary && primary.lessonResetAt) || {})
+    ]);
+    resetKeys.forEach((lid) => {
+      const pT = Number((primary && primary.lessonResetAt && primary.lessonResetAt[lid]) || 0);
+      const sT = Number((secondary && secondary.lessonResetAt && secondary.lessonResetAt[lid]) || 0);
+      const maxT = Math.max(pT, sT);
+      if (maxT > 0) mergedResetAt[lid] = maxT;
+    });
+    merged.lessonResetAt = mergedResetAt;
+
+    const mergedActivityAt = {};
+    const actKeys = new Set([
+      ...Object.keys((secondary && secondary.lessonActivityAt) || {}),
+      ...Object.keys((primary && primary.lessonActivityAt) || {})
+    ]);
+    actKeys.forEach((lid) => {
+      const pT = Number((primary && primary.lessonActivityAt && primary.lessonActivityAt[lid]) || 0);
+      const sT = Number((secondary && secondary.lessonActivityAt && secondary.lessonActivityAt[lid]) || 0);
+      const maxT = Math.max(pT, sT);
+      if (maxT > 0) mergedActivityAt[lid] = maxT;
+    });
+    merged.lessonActivityAt = mergedActivityAt;
+
+    const getSourceActivityTs = (src, lid, itemTs) => {
+      const explicitAct = Number((src && src.lessonActivityAt && src.lessonActivityAt[lid]) || 0);
+      const ownTs = Number(itemTs || 0);
+      if (explicitAct > 0 || ownTs > 0) return Math.max(explicitAct, ownTs);
+      return Number((src && src.updatedAt) || 0);
+    };
+    const isStaleAfterLessonReset = (src, lid, itemTs) => {
+      const resetTs = Number((mergedResetAt && mergedResetAt[lid]) || 0);
+      if (!resetTs) return false;
+      return resetTs > getSourceActivityTs(src, lid, itemTs);
+    };
+    const getRebLessonId = (key, rebObj) => {
+      if (rebObj && rebObj.lessonId) return rebObj.lessonId;
+      const m = /^(.+)_q\d+$/.exec(String(key || ""));
+      return m ? m[1] : "";
+    };
+
     // Nếu primary không phải vừa bị reset về 0 mới hơn hẳn, ghép thêm các log & danh sách độc lập
     const wasExplicitReset = Boolean(primary.lastResetAt && Number(primary.lastResetAt) > Number(secondary.updatedAt || 0));
     if (!wasExplicitReset) {
-      // Ghép completedLessons (unique)
-      const compSet = new Set([...(secondary.completedLessons || []), ...(primary.completedLessons || [])]);
+      // Ghép completedLessons (bỏ qua các bài đã bị reset mới hơn)
+      const compSet = new Set();
+      (secondary.completedLessons || []).forEach((lid) => {
+        if (!isStaleAfterLessonReset(secondary, lid, 0)) compSet.add(lid);
+      });
+      (primary.completedLessons || []).forEach((lid) => {
+        if (!isStaleAfterLessonReset(primary, lid, 0)) compSet.add(lid);
+      });
       merged.completedLessons = Array.from(compSet);
 
-      // Ghép lessonLogs (unique theo id/lessonId+completedAt)
+      // Ghép lessonLogs (unique theo id/lessonId+completedAt, bỏ qua log cũ của bài đã bị reset)
       const logMap = new Map();
-      [...(secondary.lessonLogs || []), ...(primary.lessonLogs || [])].forEach((lg) => {
+      (secondary.lessonLogs || []).forEach((lg) => {
         if (!lg) return;
+        if (lg.lessonId && isStaleAfterLessonReset(secondary, lg.lessonId, lg.completedAtTs)) return;
+        const k = lg.id || `${lg.lessonId}_${lg.completedAt}`;
+        logMap.set(k, lg);
+      });
+      (primary.lessonLogs || []).forEach((lg) => {
+        if (!lg) return;
+        if (lg.lessonId && isStaleAfterLessonReset(primary, lg.lessonId, lg.completedAtTs)) return;
         const k = lg.id || `${lg.lessonId}_${lg.completedAt}`;
         logMap.set(k, lg);
       });
@@ -203,20 +260,43 @@ window.CloudSync = {
       });
       merged.aiLessons = Array.from(aiMap.values());
 
-      // Ghép openAnswers & parentRatings & customOpenQuestions (ưu tiên primary nếu trùng)
-      merged.openAnswers = { ...(secondary.openAnswers || {}), ...(primary.openAnswers || {}) };
-      merged.parentRatings = { ...(secondary.parentRatings || {}), ...(primary.parentRatings || {}) };
+      // Ghép openAnswers & parentRatings (không hồi sinh bài đã bị reset) & customOpenQuestions
+      const mergedOpen = {};
+      Object.entries(secondary.openAnswers || {}).forEach(([lid, val]) => {
+        if (!isStaleAfterLessonReset(secondary, lid, 0)) mergedOpen[lid] = val;
+      });
+      Object.entries(primary.openAnswers || {}).forEach(([lid, val]) => {
+        if (!isStaleAfterLessonReset(primary, lid, 0)) mergedOpen[lid] = val;
+      });
+      merged.openAnswers = mergedOpen;
+
+      const mergedRatings = {};
+      Object.entries(secondary.parentRatings || {}).forEach(([lid, val]) => {
+        if (!isStaleAfterLessonReset(secondary, lid, 0)) mergedRatings[lid] = val;
+      });
+      Object.entries(primary.parentRatings || {}).forEach(([lid, val]) => {
+        if (!isStaleAfterLessonReset(primary, lid, 0)) mergedRatings[lid] = val;
+      });
+      merged.parentRatings = mergedRatings;
+
       merged.customOpenQuestions = { ...(secondary.customOpenQuestions || {}), ...(primary.customOpenQuestions || {}) };
 
-      // Ghép quizRebuttals (ưu tiên bản đã được phụ huynh duyệt mới nhất, đồng thời giữ trạng thái bé đã đọc)
+      // Ghép quizRebuttals (không hồi sinh phản hồi của bài đã bị reset; ưu tiên bản phụ huynh duyệt mới nhất & giữ trạng thái bé đã đọc)
       const rebKeys = new Set([
         ...Object.keys(secondary.quizRebuttals || {}),
         ...Object.keys(primary.quizRebuttals || {})
       ]);
       const mergedReb = {};
       rebKeys.forEach((k) => {
-        const pR = (primary.quizRebuttals || {})[k];
-        const sR = (secondary.quizRebuttals || {})[k];
+        const rawP = (primary.quizRebuttals || {})[k];
+        const rawS = (secondary.quizRebuttals || {})[k];
+        const lidP = rawP ? getRebLessonId(k, rawP) : "";
+        const lidS = rawS ? getRebLessonId(k, rawS) : "";
+        const pTs = rawP ? Math.max(Number(rawP.updatedAt || 0), Number(rawP.parentRepliedAt || 0)) : 0;
+        const sTs = rawS ? Math.max(Number(rawS.updatedAt || 0), Number(rawS.parentRepliedAt || 0)) : 0;
+        const pR = rawP && (!lidP || !isStaleAfterLessonReset(primary, lidP, pTs)) ? rawP : null;
+        const sR = rawS && (!lidS || !isStaleAfterLessonReset(secondary, lidS, sTs)) ? rawS : null;
+
         if (pR && !sR) mergedReb[k] = pR;
         else if (sR && !pR) mergedReb[k] = sR;
         else if (pR && sR) {
@@ -235,11 +315,26 @@ window.CloudSync = {
             }
             mergedReb[k] = chosen;
           } else {
-            mergedReb[k] = pR;
+            mergedReb[k] = sTs > pTs ? sR : pR;
           }
         }
       });
       merged.quizRebuttals = mergedReb;
+
+      // Dọn quizSubmitted/quizAnswers/lessonEarned trên primary nếu bài đó vừa bị reset mới hơn ở thiết bị kia
+      Object.keys(mergedResetAt).forEach((lid) => {
+        if (isStaleAfterLessonReset(primary, lid, 0)) {
+          delete merged.quizSubmitted[lid];
+          delete merged.lessonEarned[lid];
+          Object.keys(merged.quizAnswers || {}).forEach((k) => {
+            if (k.startsWith(`${lid}_q`)) delete merged.quizAnswers[k];
+          });
+          if (merged.lastCompletedLessonId === lid) {
+            merged.lastCompletedDate = null;
+            merged.lastCompletedLessonId = null;
+          }
+        }
+      });
     }
 
     merged.updatedAt = Math.max(lTime, cTime);

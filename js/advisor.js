@@ -907,20 +907,30 @@ Hãy trả lời trực tiếp cho bé bằng tiếng Việt thật ấm áp, t�
    * AI soạn nhanh 1 bộ giáo trình nhiều bài cá nhân hóa theo hồ sơ bé (hoặc khoảng tuổi)
    */
   async generateCurriculumPackWithAI(apiKey, targetContext, options, existingTitles, modelId = "gemini-4-hydrogen") {
-    const lessonCount = Math.max(1, Math.min(7, Number(options && options.lessonCount) || 3));
+    const lessonCount = Math.max(1, Math.min(7, Number(options && options.lessonCount) || 7));
     const curriculumTitle = (options && options.curriculumTitle) || "Bộ giáo trình kỹ năng mềm";
     const focusNote = (options && options.focusNote) || "";
     const recentChangesText = (options && options.recentChangesText) || "";
+    const stageHint = (options && options.stageHint) || "";
+    const weekNumber = Number((options && options.weekNumber) || 1);
+    const totalWeeks = Number((options && options.totalWeeks) || 1);
     const covered = (existingTitles || []).filter(Boolean).map((t) => `- ${t}`).join("\n");
 
+    const weekContextLine =
+      totalWeeks > 1
+        ? `\nGiai đoạn hiện tại: Tuần ${weekNumber}/${totalWeeks}${stageHint ? ` — ${stageHint}` : ""}. Hãy thiết kế đúng ${lessonCount} bài phù hợp với chặng này và nối tiếp tự nhiên với các tuần trước.`
+        : stageHint
+        ? `\nĐịnh hướng chặng học: ${stageHint}`
+        : "";
+
     const prompt = `Bạn là chuyên gia thiết kế giáo trình kỹ năng mềm, tư duy phản biện, tâm lý học xã hội và nhân cách đạo đức cho trẻ em Việt Nam.
-Hãy thiết kế ${lessonCount} bài học nối tiếp nhau theo mạch sư phạm tăng dần cho bộ giáo trình: "${curriculumTitle}".
+Hãy thiết kế đúng ${lessonCount} bài học nối tiếp nhau theo mạch sư phạm tăng dần cho bộ giáo trình: "${curriculumTitle}".${weekContextLine}
 
 Thông tin đối tượng học:
 ${targetContext}
 ${recentChangesText ? `\nThay đổi thông tin gần đây cần lưu ý:\n${recentChangesText}` : ""}
 ${focusNote ? `\nYêu cầu / mục tiêu bổ sung của người soạn giáo trình:\n${focusNote}` : ""}
-${covered ? `\nCác bài đã có (KHÔNG trùng lặp chủ đề):\n${covered}` : ""}
+${covered ? `\nCác bài đã có (TUYỆT ĐỐI KHÔNG trùng lặp chủ đề):\n${covered}` : ""}
 
 Yêu cầu sư phạm nghiêm ngặt:
 1. Tạo đúng ${lessonCount} bài học khác nhau, có mạch kết nối tự nhiên từ nền tảng đến ứng dụng.
