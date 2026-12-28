@@ -63,14 +63,22 @@ window.CloudSync = {
     });
 
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       updatedAt: Date.now(),
       updatedByDevice: deviceId || "unknown",
       parents: JSON.parse(JSON.stringify(state.parents || [])),
       profiles: JSON.parse(JSON.stringify(state.profiles || [])),
       byProfile: safeByProfile,
       sharedLessonBank: JSON.parse(JSON.stringify(state.sharedLessonBank || [])),
-      deletedIds: JSON.parse(JSON.stringify(state.deletedIds || { parents: [], profiles: [] }))
+      lessonOverrides: JSON.parse(JSON.stringify(state.lessonOverrides || {})),
+      customCurriculums: JSON.parse(JSON.stringify(state.customCurriculums || [])),
+      profileChangeNotices: JSON.parse(JSON.stringify(state.profileChangeNotices || [])),
+      adminProfileSnapshots: JSON.parse(JSON.stringify(state.adminProfileSnapshots || {})),
+      deletedIds: JSON.parse(
+        JSON.stringify(
+          state.deletedIds || { parents: [], profiles: [], lessons: [], curriculums: [], notices: [] }
+        )
+      )
     };
   },
 
@@ -200,7 +208,7 @@ window.CloudSync = {
       merged.parentRatings = { ...(secondary.parentRatings || {}), ...(primary.parentRatings || {}) };
       merged.customOpenQuestions = { ...(secondary.customOpenQuestions || {}), ...(primary.customOpenQuestions || {}) };
 
-      // Ghép quizRebuttals (ưu tiên bản đã được phụ huynh duyệt hoặc bản mới hơn)
+      // Ghép quizRebuttals (ưu tiên bản đã được phụ huynh duyệt mới nhất, đồng thời giữ trạng thái bé đã đọc)
       const rebKeys = new Set([
         ...Object.keys(secondary.quizRebuttals || {}),
         ...Object.keys(primary.quizRebuttals || {})
@@ -214,8 +222,21 @@ window.CloudSync = {
         else if (pR && sR) {
           const pResolved = pR.parentDecision === "approved" || pR.parentDecision === "rejected";
           const sResolved = sR.parentDecision === "approved" || sR.parentDecision === "rejected";
-          if (sResolved && !pResolved) mergedReb[k] = sR;
-          else mergedReb[k] = pR;
+          if (sResolved && !pResolved) {
+            mergedReb[k] = sR;
+          } else if (pResolved && !sResolved) {
+            mergedReb[k] = pR;
+          } else if (pResolved && sResolved) {
+            const pTime = Number(pR.parentRepliedAt || 0);
+            const sTime = Number(sR.parentRepliedAt || 0);
+            const chosen = sTime > pTime ? { ...sR } : { ...pR };
+            if (pTime === sTime && (pR.childSeenReply || sR.childSeenReply)) {
+              chosen.childSeenReply = true;
+            }
+            mergedReb[k] = chosen;
+          } else {
+            mergedReb[k] = pR;
+          }
         }
       });
       merged.quizRebuttals = mergedReb;
@@ -238,6 +259,18 @@ window.CloudSync = {
     const deletedProfiles = new Set([
       ...((localState.deletedIds && localState.deletedIds.profiles) || []),
       ...((cloudData.deletedIds && cloudData.deletedIds.profiles) || [])
+    ]);
+    const deletedLessons = new Set([
+      ...((localState.deletedIds && localState.deletedIds.lessons) || []),
+      ...((cloudData.deletedIds && cloudData.deletedIds.lessons) || [])
+    ]);
+    const deletedCurriculums = new Set([
+      ...((localState.deletedIds && localState.deletedIds.curriculums) || []),
+      ...((cloudData.deletedIds && cloudData.deletedIds.curriculums) || [])
+    ]);
+    const deletedNotices = new Set([
+      ...((localState.deletedIds && localState.deletedIds.notices) || []),
+      ...((cloudData.deletedIds && cloudData.deletedIds.notices) || [])
     ]);
 
     const cUpdated = Number(cloudData.updatedAt || 0);
@@ -282,12 +315,102 @@ window.CloudSync = {
       mergedByProfile[pr.id] = this.mergeChildProgress(lp, cp, ensureShapeFn);
     });
 
-    // 4. Merge sharedLessonBank
+    // 4. Merge sharedLessonBank (ưu tiên bản có updatedAt mới hơn)
     const bankMap = new Map();
-    [...(localState.sharedLessonBank || []), ...(cloudData.sharedLessonBank || [])].forEach((l) => {
+    const firstBank = cloudIsNewer ? (localState.sharedLessonBank || []) : (cloudData.sharedLessonBank || []);
+    const secondBank = cloudIsNewer ? (cloudData.sharedLessonBank || []) : (localState.sharedLessonBank || []);
+    [...firstBank, ...secondBank].forEach((l) => {
       if (!l) return;
-      const k = l.topicKey || l.id;
-      if (k) bankMap.set(k, JSON.parse(JSON.stringify(l)));
+      if (l.id && deletedLessons.has(l.id)) return;
+      const k = l.id || l.topicKey;
+      if (!k) return;
+      const existing = bankMap.get(k);
+      if (!existing) {
+        bankMap.set(k, JSON.parse(JSON.stringify(l)));
+      } else {
+        const eT = Number(existing.updatedAt || 0);
+        const nT = Number(l.updatedAt || 0);
+        bankMap.set(k, JSON.parse(JSON.stringify(nT >= eT ? l : existing)));
+      }
+    });
+
+    // 5. Merge lessonOverrides (bản chỉnh sửa nội dung bài học trong Kho dữ liệu, ưu tiên bản mới hơn)
+    const localOv = localState.lessonOverrides || {};
+    const cloudOv = cloudData.lessonOverrides || {};
+    const mergedOverrides = {};
+    const ovKeys = new Set([...Object.keys(localOv), ...Object.keys(cloudOv)]);
+    ovKeys.forEach((k) => {
+      const lO = localOv[k];
+      const cO = cloudOv[k];
+      if (lO && !cO) {
+        mergedOverrides[k] = JSON.parse(JSON.stringify(lO));
+      } else if (cO && !lO) {
+        mergedOverrides[k] = JSON.parse(JSON.stringify(cO));
+      } else if (lO && cO) {
+        const lT = Number(lO._editedAt || 0);
+        const cT = Number(cO._editedAt || 0);
+        mergedOverrides[k] = JSON.parse(JSON.stringify(cT >= lT ? cO : lO));
+      }
+    });
+
+    // 6. Merge customCurriculums (ưu tiên bản có updatedAt mới hơn)
+    const currMap = new Map();
+    const firstCurrs = cloudIsNewer ? (localState.customCurriculums || []) : (cloudData.customCurriculums || []);
+    const secondCurrs = cloudIsNewer ? (cloudData.customCurriculums || []) : (localState.customCurriculums || []);
+    [...firstCurrs, ...secondCurrs].forEach((cu) => {
+      if (!cu || !cu.id || deletedCurriculums.has(cu.id)) return;
+      const existing = currMap.get(cu.id);
+      if (!existing) {
+        currMap.set(cu.id, JSON.parse(JSON.stringify(cu)));
+      } else {
+        const eT = Number(existing.updatedAt || existing.createdAt || 0);
+        const nT = Number(cu.updatedAt || cu.createdAt || 0);
+        currMap.set(cu.id, JSON.parse(JSON.stringify(nT >= eT ? cu : existing)));
+      }
+    });
+    const mergedCurriculums = Array.from(currMap.values()).sort(
+      (a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)
+    );
+
+    // 7. Merge profileChangeNotices (ưu tiên bản cập nhật trạng thái mới hơn / đã xử lý)
+    const noticeMap = new Map();
+    const firstNotices = cloudIsNewer ? (localState.profileChangeNotices || []) : (cloudData.profileChangeNotices || []);
+    const secondNotices = cloudIsNewer ? (cloudData.profileChangeNotices || []) : (localState.profileChangeNotices || []);
+    [...firstNotices, ...secondNotices].forEach((nt) => {
+      if (!nt || !nt.id || deletedNotices.has(nt.id)) return;
+      const existing = noticeMap.get(nt.id);
+      if (!existing) {
+        noticeMap.set(nt.id, JSON.parse(JSON.stringify(nt)));
+      } else {
+        const eT = Number(existing.updatedAt || existing.handledAt || existing.createdAt || 0);
+        const nT = Number(nt.updatedAt || nt.handledAt || nt.createdAt || 0);
+        if (nT > eT) {
+          noticeMap.set(nt.id, JSON.parse(JSON.stringify(nt)));
+        } else if (nT === eT && nt.status === "handled" && existing.status !== "handled") {
+          noticeMap.set(nt.id, JSON.parse(JSON.stringify(nt)));
+        }
+      }
+    });
+    const mergedNotices = Array.from(noticeMap.values())
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .slice(0, 120);
+
+    // 8. Merge adminProfileSnapshots (giữ snapshot mới nhất cho mỗi bé)
+    const localSnaps = localState.adminProfileSnapshots || {};
+    const cloudSnaps = cloudData.adminProfileSnapshots || {};
+    const mergedSnapshots = {};
+    const snapKeys = new Set([...Object.keys(localSnaps), ...Object.keys(cloudSnaps)]);
+    snapKeys.forEach((cid) => {
+      if (deletedProfiles.has(cid)) return;
+      const lS = localSnaps[cid];
+      const cS = cloudSnaps[cid];
+      if (lS && !cS) mergedSnapshots[cid] = JSON.parse(JSON.stringify(lS));
+      else if (cS && !lS) mergedSnapshots[cid] = JSON.parse(JSON.stringify(cS));
+      else if (lS && cS) {
+        const lT = Number(lS.updatedAt || 0);
+        const cT = Number(cS.updatedAt || 0);
+        mergedSnapshots[cid] = JSON.parse(JSON.stringify(cT >= lT ? cS : lS));
+      }
     });
 
     const nextActiveParentId = mergedParents.some((p) => p.id === localState.activeParentId)
@@ -302,9 +425,16 @@ window.CloudSync = {
       profiles: mergedProfiles,
       byProfile: mergedByProfile,
       sharedLessonBank: Array.from(bankMap.values()),
+      lessonOverrides: mergedOverrides,
+      customCurriculums: mergedCurriculums,
+      profileChangeNotices: mergedNotices,
+      adminProfileSnapshots: mergedSnapshots,
       deletedIds: {
         parents: Array.from(deletedParents),
-        profiles: Array.from(deletedProfiles)
+        profiles: Array.from(deletedProfiles),
+        lessons: Array.from(deletedLessons),
+        curriculums: Array.from(deletedCurriculums),
+        notices: Array.from(deletedNotices)
       }
     };
   },

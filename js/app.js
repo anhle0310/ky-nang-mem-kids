@@ -2,8 +2,24 @@
   const STORAGE_KEY = "la_ban_truong_thanh_v3";
   const DEFAULT_PIN = "1234";
   const DEFAULT_CCCD = "000000000000";
+  const LESSON_REPO_PASSWORD = "dung1990";
   const DEFAULT_TOPIC_HINT = "Đồng tiền: cách sử dụng, lý do dùng tiền, cách quản lý tiền, lợi ích và nguy cơ của bé khi dùng tiền";
   const REWARD_ICONS = ["🎁", "🍲", "📚", "🍦", "🚲", "🏕️", "🎬", "⚽", "🧩", "🎨", "🏛️", "⭐"];
+  const LESSON_REPO_AGE_GROUPS = [
+    { id: "age_3_5", label: "🧸 3 – 5 tuổi (Mầm non)", shortLabel: "3–5t", min: 3, max: 5 },
+    { id: "age_6_7", label: "🌱 6 – 7 tuổi (Tiểu học nhỏ)", shortLabel: "6–7t", min: 6, max: 7 },
+    { id: "age_8_10", label: "🧭 8 – 10 tuổi (Tiểu học lớn)", shortLabel: "8–10t", min: 8, max: 10 },
+    { id: "age_11_13", label: "⚡ 11 – 13 tuổi (THCS)", shortLabel: "11–13t", min: 11, max: 13 },
+    { id: "age_14_18", label: "🎓 14 – 18 tuổi (THPT)", shortLabel: "14–18t", min: 14, max: 18 }
+  ];
+  const LESSON_IMAGE_OPTIONS = [
+    { path: "assets/images/lesson1_fact_opinion.jpg", label: "🔍 Tranh 1 — Thám tử & Sự thật" },
+    { path: "assets/images/lesson2_empathy_emotions.jpg", label: "💛 Tranh 2 — Cảm xúc & Thấu hiểu" },
+    { path: "assets/images/lesson3_curiosity_questions.jpg", label: "❓ Tranh 3 — Tò mò & Đặt câu hỏi" },
+    { path: "assets/images/lesson4_peer_pressure.jpg", label: "🧭 Tranh 4 — Bản lĩnh & Đám đông" },
+    { path: "assets/images/lesson5_money_needs_wants.jpg", label: "💰 Tranh 5 — Đồng tiền & Tiết kiệm" },
+    { path: "assets/images/lesson6_kindness_boundaries.jpg", label: "🤝 Tranh 6 — Nhân ái & Ranh giới" }
+  ];
 
   // Phiên đăng nhập chỉ giữ trong RAM (tự khóa khi tải lại trang hoặc đổi người)
   let parentUnlocked = false;
@@ -19,8 +35,33 @@
   let parentSubTabs = {
     progress: "today",   // "today" | "rebuttals" | "openq"
     advisor: "ask",      // "ask" | "bank" | "saved"
-    settings: "parent"   // "parent" | "sync" | "ai" | "durations"
+    settings: "parent"   // "parent" | "sync" | "ai" | "library" | "durations"
   };
+
+  // Trạng thái Kho Dữ Liệu Bài Học (chỉ giữ trong RAM, tự khóa khi tải lại / khóa PIN)
+  let lessonRepoUnlocked = false;
+  let lessonRepoPasswordError = "";
+  let lessonRepoSubTab = "lessons"; // "notices" | "curriculums" | "lessons"
+  let repoNoticeFilter = "unread"; // "unread" | "all" | "handled" | "children"
+  let lessonRepoSearch = "";
+  let lessonRepoAgeFilter = "ALL";
+  let editingRepoLessonId = null; // null | "NEW" | "<lessonId>"
+  let draftRepoLesson = null;
+  let draftRepoLessonMeta = null;
+
+  // Trạng thái Trình tạo Bộ Giáo Trình mới (chỉ giữ trong RAM)
+  let editingCurriculumId = null; // null | "NEW" | "<curriculumId>"
+  let draftCurriculum = null;
+  let curriculumPickerOpen = false;
+  let curriculumPickerSearch = "";
+  let curriculumPickerAgeFilter = "MATCH";
+  let curriculumPickerSelectedIds = [];
+  let aiBusyCurriculum = false;
+  let aiCurriculumCount = 3;
+  let aiCurriculumFocus = "";
+
+  // Trạng thái Hộp thư phản hồi của Bố/Mẹ ở Góc Bé
+  let childReplyModalMode = null; // null | "unread" | "all"
 
   // Phiên đăng nhập của các bé ở Góc Bé
   let loggedInChildId = null;
@@ -242,10 +283,20 @@
           parsed.geminiModel = parsed.geminiModel || "gemini-4-hydrogen";
           parsed.detectedModels = Array.isArray(parsed.detectedModels) ? parsed.detectedModels : [];
           parsed.sharedLessonBank = Array.isArray(parsed.sharedLessonBank) ? parsed.sharedLessonBank : [];
+          parsed.lessonOverrides = parsed.lessonOverrides && typeof parsed.lessonOverrides === "object" ? parsed.lessonOverrides : {};
+          parsed.customCurriculums = Array.isArray(parsed.customCurriculums) ? parsed.customCurriculums : [];
+          parsed.profileChangeNotices = Array.isArray(parsed.profileChangeNotices) ? parsed.profileChangeNotices : [];
+          parsed.adminProfileSnapshots =
+            parsed.adminProfileSnapshots && typeof parsed.adminProfileSnapshots === "object"
+              ? parsed.adminProfileSnapshots
+              : null;
           parsed.cloudSync = { ...defaultCloudSyncConfig(), ...(parsed.cloudSync || {}) };
           parsed.deletedIds = {
             parents: Array.isArray(parsed.deletedIds && parsed.deletedIds.parents) ? parsed.deletedIds.parents : [],
-            profiles: Array.isArray(parsed.deletedIds && parsed.deletedIds.profiles) ? parsed.deletedIds.profiles : []
+            profiles: Array.isArray(parsed.deletedIds && parsed.deletedIds.profiles) ? parsed.deletedIds.profiles : [],
+            lessons: Array.isArray(parsed.deletedIds && parsed.deletedIds.lessons) ? parsed.deletedIds.lessons : [],
+            curriculums: Array.isArray(parsed.deletedIds && parsed.deletedIds.curriculums) ? parsed.deletedIds.curriculums : [],
+            notices: Array.isArray(parsed.deletedIds && parsed.deletedIds.notices) ? parsed.deletedIds.notices : []
           };
           parsed.updatedAt = Number(parsed.updatedAt || 0);
           return parsed;
@@ -272,8 +323,12 @@
       geminiModel: "gemini-4-hydrogen",
       detectedModels: [],
       sharedLessonBank: [],
+      lessonOverrides: {},
+      customCurriculums: [],
+      profileChangeNotices: [],
+      adminProfileSnapshots: null,
       cloudSync: defaultCloudSyncConfig(),
-      deletedIds: { parents: [], profiles: [] },
+      deletedIds: { parents: [], profiles: [], lessons: [], curriculums: [], notices: [] },
       updatedAt: 0,
       parents: [defParent],
       profiles: initialProfiles,
@@ -362,6 +417,7 @@
 
       if (pullRes.data && typeof pullRes.data === "object") {
         state = CloudSync.mergeCloudIntoLocal(state, pullRes.data, ensureProfileShape);
+        reconcileAdminProfileSnapshots({ emitNotices: true });
       }
 
       const shouldPush = pushAfterMerge || Boolean(state.cloudSync.pendingPush) || !pullRes.data;
@@ -454,10 +510,505 @@
     return [...AppData.coreLessons, ...(window.Month1ExtraLessons || [])];
   }
 
+  function hasActiveLessonOverride(lessonId) {
+    const ov = state.lessonOverrides && state.lessonOverrides[lessonId];
+    return Boolean(ov && !ov._reset);
+  }
+
+  function applyLessonOverride(lesson) {
+    if (!lesson || !lesson.id) return lesson;
+    const ov = state.lessonOverrides && state.lessonOverrides[lesson.id];
+    if (!ov || ov._reset) return lesson;
+    const merged = {
+      ...lesson,
+      ...JSON.parse(JSON.stringify(ov)),
+      id: lesson.id,
+      _isEdited: true
+    };
+    delete merged._reset;
+    merged.hasOpenQuestion = Boolean(merged.openQuestion && String(merged.openQuestion).trim());
+    return merged;
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "d")
+      .toLowerCase()
+      .trim();
+  }
+
+  function getLessonPrimaryAgeGroupId(minAge) {
+    const a = Number(minAge !== undefined ? minAge : 6);
+    if (a <= 5) return "age_3_5";
+    if (a <= 7) return "age_6_7";
+    if (a <= 10) return "age_8_10";
+    if (a <= 13) return "age_11_13";
+    return "age_14_18";
+  }
+
+  function getMasterLessonCatalog() {
+    const seenIds = new Set();
+    const entries = [];
+
+    function pushEntry(rawLesson, source, sourceLabel, isBuiltIn, ownerChildId) {
+      if (!rawLesson || !rawLesson.id || seenIds.has(rawLesson.id)) return;
+      seenIds.add(rawLesson.id);
+      const effective = applyLessonOverride(rawLesson);
+      const minAge = effective.minAge !== undefined ? Number(effective.minAge) : 6;
+      const maxAge = effective.maxAge !== undefined ? Number(effective.maxAge) : 18;
+      entries.push({
+        id: effective.id,
+        rawLesson,
+        lesson: effective,
+        source,
+        sourceLabel,
+        isBuiltIn,
+        ownerChildId: ownerChildId || null,
+        isEdited: hasActiveLessonOverride(effective.id),
+        minAge,
+        maxAge,
+        ageGroupId: getLessonPrimaryAgeGroupId(minAge)
+      });
+    }
+
+    (AppData.coreLessons || []).forEach((l) => pushEntry(l, "core", "Bài nền tảng", true));
+    (window.Month1ExtraLessons || []).forEach((l) => pushEntry(l, "month1", "Giáo trình Tháng 1", true));
+    (AppData.moneySeriesLessons || []).forEach((l) => pushEntry(l, "money", "Chuyên đề Tiền", true));
+    (state.sharedLessonBank || []).forEach((l) => pushEntry(l, "shared", l.isManualRepo ? "Bài tự tạo" : "Kho AI", false));
+
+    (state.profiles || []).forEach((pr) => {
+      const ps = state.byProfile && state.byProfile[pr.id];
+      if (ps && Array.isArray(ps.aiLessons)) {
+        ps.aiLessons.forEach((l) => pushEntry(l, "child_ai", `Bài riêng (${pr.name})`, false, pr.id));
+      }
+    });
+
+    entries.sort((a, b) => {
+      if (a.minAge !== b.minAge) return a.minAge - b.minAge;
+      if (a.maxAge !== b.maxAge) return a.maxAge - b.maxAge;
+      const ordA = a.lesson.order !== undefined ? Number(a.lesson.order) : 999;
+      const ordB = b.lesson.order !== undefined ? Number(b.lesson.order) : 999;
+      if (ordA !== ordB) return ordA - ordB;
+      return String(a.lesson.title || "").localeCompare(String(b.lesson.title || ""), "vi");
+    });
+
+    return entries.map((item, idx) => ({
+      ...item,
+      seqNumber: idx + 1,
+      seqLabel: "#" + String(idx + 1).padStart(2, "0")
+    }));
+  }
+
+  function filterMasterCatalog(catalog, query, ageFilter) {
+    const rawQ = String(query || "").trim();
+    const normQ = normalizeSearchText(rawQ);
+    const numQ = rawQ.replace(/^#/, "").trim();
+    const isNumQuery = /^\d+$/.test(numQ);
+
+    return catalog.filter((item) => {
+      if (ageFilter === "EDITED") {
+        if (!item.isEdited && item.isBuiltIn) return false;
+      } else if (ageFilter && ageFilter !== "ALL") {
+        const grp = LESSON_REPO_AGE_GROUPS.find((g) => g.id === ageFilter);
+        if (grp) {
+          if (item.minAge > grp.max || item.maxAge < grp.min) return false;
+        }
+      }
+
+      if (!normQ) return true;
+      const l = item.lesson;
+      if (isNumQuery && (item.seqNumber === Number(numQ) || item.seqLabel.includes(numQ))) {
+        return true;
+      }
+      const normTitle = normalizeSearchText(l.title || "");
+      const normPillar = normalizeSearchText(l.pillar || "");
+      const normDay = normalizeSearchText(l.dayLabel || "");
+      const normId = normalizeSearchText(l.id || "");
+      return (
+        normTitle.includes(normQ) ||
+        normPillar.includes(normQ) ||
+        normDay.includes(normQ) ||
+        normId.includes(normQ) ||
+        item.seqLabel.toLowerCase().includes(normQ)
+      );
+    });
+  }
+
+  // ==================== THÔNG BÁO HỒ SƠ BÉ & BỘ GIÁO TRÌNH TÙY CHỈNH ====================
+  function formatDobDisplay(dobStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dobStr || "").trim());
+    if (!m) return String(dobStr || "Chưa rõ");
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+
+  function findOptionLabel(list, id, fallback) {
+    const found = (list || []).find((x) => x.id === id);
+    return found ? found.label : fallback || String(id || "");
+  }
+
+  function buildProfileSnapshot(rawProfile) {
+    if (!rawProfile) return null;
+    const enriched = Advisor.enrichProfile(rawProfile);
+    const interestIds = Array.from(new Set(Array.isArray(rawProfile.interests) ? rawProfile.interests : [])).sort();
+    const traitIds = Array.from(new Set(Array.isArray(rawProfile.traits) ? rawProfile.traits : [])).sort();
+    return {
+      name: String(rawProfile.name || "").trim(),
+      avatar: String(rawProfile.avatar || "🧒"),
+      gender: String(rawProfile.gender || "boy"),
+      genderLabel: enriched.genderLabel || "",
+      dob: String(rawProfile.dob || ""),
+      displayAge: enriched.ageInfo ? enriched.ageInfo.displayAge : "",
+      bandLabel: enriched.band ? enriched.band.label : "",
+      pin: String(rawProfile.pin || "").trim(),
+      interests: interestIds,
+      interestLabels: interestIds
+        .map((id) => findOptionLabel(AppData.interestCatalog, id, id))
+        .filter(Boolean),
+      customInterest: String(rawProfile.customInterest || "").trim(),
+      temperament: String(rawProfile.temperament || "balanced"),
+      temperamentLabel: findOptionLabel(AppData.temperamentOptions, rawProfile.temperament || "balanced", "Cân bằng"),
+      learningStyle: String(rawProfile.learningStyle || "visual"),
+      learningStyleLabel: findOptionLabel(AppData.learningStyleOptions, rawProfile.learningStyle || "visual", ""),
+      conflictStyle: String(rawProfile.conflictStyle || "negotiate"),
+      conflictStyleLabel: findOptionLabel(AppData.conflictStyleOptions, rawProfile.conflictStyle || "negotiate", ""),
+      motivation: String(rawProfile.motivation || "detective_challenge"),
+      motivationLabel: findOptionLabel(AppData.motivationOptions, rawProfile.motivation || "detective_challenge", ""),
+      familyRole: String(rawProfile.familyRole || "oldest"),
+      familyRoleLabel: findOptionLabel(AppData.familyRoleOptions, rawProfile.familyRole || "oldest", ""),
+      traits: traitIds,
+      traitLabels: traitIds
+        .map((id) => findOptionLabel(AppData.traitFocusCatalog, id, id))
+        .filter(Boolean),
+      recentChallenge: String(rawProfile.recentChallenge || "").trim(),
+      note: String(rawProfile.note || "").trim(),
+      updatedAt: Number(rawProfile.updatedAt || Date.now())
+    };
+  }
+
+  function computeProfileFieldChanges(oldSnap, newSnap) {
+    if (!oldSnap || !newSnap) return [];
+    const changes = [];
+    const pushChange = (field, label, fromVal, toVal, affectsCurriculum) => {
+      changes.push({
+        field,
+        label,
+        from: fromVal || "(Trống)",
+        to: toVal || "(Trống)",
+        affectsCurriculum: Boolean(affectsCurriculum)
+      });
+    };
+
+    if ((oldSnap.name || "") !== (newSnap.name || "")) {
+      pushChange("name", "Tên / Biệt danh", oldSnap.name, newSnap.name, false);
+    }
+    if ((oldSnap.avatar || "") !== (newSnap.avatar || "")) {
+      pushChange("avatar", "Biểu tượng", oldSnap.avatar, newSnap.avatar, false);
+    }
+    if ((oldSnap.gender || "") !== (newSnap.gender || "")) {
+      pushChange("gender", "Giới tính", oldSnap.genderLabel || oldSnap.gender, newSnap.genderLabel || newSnap.gender, true);
+    }
+    if ((oldSnap.dob || "") !== (newSnap.dob || "")) {
+      const fromDob = `${formatDobDisplay(oldSnap.dob)}${oldSnap.displayAge ? ` (${oldSnap.displayAge})` : ""}`;
+      const toDob = `${formatDobDisplay(newSnap.dob)}${newSnap.displayAge ? ` (${newSnap.displayAge})` : ""}`;
+      pushChange("dob", "Ngày sinh / Độ tuổi", fromDob, toDob, true);
+    }
+    if ((oldSnap.pin || "") !== (newSnap.pin || "")) {
+      const fromPin = oldSnap.pin ? "Đang bật mã PIN" : "Không khóa PIN";
+      const toPin = newSnap.pin ? (oldSnap.pin ? "Đã đổi mã PIN mới" : "Đã bật mã PIN 4 số") : "Đã tắt khóa PIN";
+      pushChange("pin", "Mã PIN bé", fromPin, toPin, false);
+    }
+
+    const oldInt = Array.isArray(oldSnap.interests) ? [...oldSnap.interests].sort() : [];
+    const newInt = Array.isArray(newSnap.interests) ? [...newSnap.interests].sort() : [];
+    if (oldInt.join("|") !== newInt.join("|")) {
+      const added = newInt
+        .filter((x) => !oldInt.includes(x))
+        .map((id) => `+ ${findOptionLabel(AppData.interestCatalog, id, id)}`);
+      const removed = oldInt
+        .filter((x) => !newInt.includes(x))
+        .map((id) => `- ${findOptionLabel(AppData.interestCatalog, id, id)}`);
+      pushChange(
+        "interests",
+        "Sở thích",
+        (oldSnap.interestLabels || []).join(", ") || "(Chưa chọn)",
+        [...added, ...removed].join(" • ") || (newSnap.interestLabels || []).join(", "),
+        true
+      );
+    }
+
+    if ((oldSnap.customInterest || "") !== (newSnap.customInterest || "")) {
+      pushChange("customInterest", "Sở thích riêng tự điền", oldSnap.customInterest, newSnap.customInterest, true);
+    }
+    if ((oldSnap.temperament || "") !== (newSnap.temperament || "")) {
+      pushChange("temperament", "Khí chất giao tiếp", oldSnap.temperamentLabel, newSnap.temperamentLabel, true);
+    }
+    if ((oldSnap.learningStyle || "") !== (newSnap.learningStyle || "")) {
+      pushChange("learningStyle", "Kênh tiếp thu mạnh nhất", oldSnap.learningStyleLabel, newSnap.learningStyleLabel, true);
+    }
+    if ((oldSnap.conflictStyle || "") !== (newSnap.conflictStyle || "")) {
+      pushChange("conflictStyle", "Phản ứng khi gặp xung đột", oldSnap.conflictStyleLabel, newSnap.conflictStyleLabel, true);
+    }
+    if ((oldSnap.motivation || "") !== (newSnap.motivation || "")) {
+      pushChange("motivation", "Động lực học tập", oldSnap.motivationLabel, newSnap.motivationLabel, true);
+    }
+    if ((oldSnap.familyRole || "") !== (newSnap.familyRole || "")) {
+      pushChange("familyRole", "Vị trí trong gia đình", oldSnap.familyRoleLabel, newSnap.familyRoleLabel, true);
+    }
+
+    const oldTr = Array.isArray(oldSnap.traits) ? [...oldSnap.traits].sort() : [];
+    const newTr = Array.isArray(newSnap.traits) ? [...newSnap.traits].sort() : [];
+    if (oldTr.join("|") !== newTr.join("|")) {
+      const added = newTr
+        .filter((x) => !oldTr.includes(x))
+        .map((id) => `+ ${findOptionLabel(AppData.traitFocusCatalog, id, id)}`);
+      const removed = oldTr
+        .filter((x) => !newTr.includes(x))
+        .map((id) => `- ${findOptionLabel(AppData.traitFocusCatalog, id, id)}`);
+      pushChange(
+        "traits",
+        "Đặc tính cần bồi dưỡng",
+        (oldSnap.traitLabels || []).join(", ") || "(Chưa chọn)",
+        [...added, ...removed].join(" • ") || (newSnap.traitLabels || []).join(", "),
+        true
+      );
+    }
+
+    if ((oldSnap.recentChallenge || "") !== (newSnap.recentChallenge || "")) {
+      pushChange("recentChallenge", "Thách thức thực tế gần đây", oldSnap.recentChallenge, newSnap.recentChallenge, true);
+    }
+    if ((oldSnap.note || "") !== (newSnap.note || "")) {
+      pushChange("note", "Ghi chú riêng của Bố/Mẹ", oldSnap.note, newSnap.note, true);
+    }
+
+    return changes;
+  }
+
+  function recordProfileChangeNotice(type, newProfile, oldProfile) {
+    if (!newProfile || !newProfile.id) return null;
+    const newSnap = buildProfileSnapshot(newProfile);
+    const oldSnap = oldProfile ? buildProfileSnapshot(oldProfile) : null;
+    const changes = type === "profile_updated" && oldSnap ? computeProfileFieldChanges(oldSnap, newSnap) : [];
+
+    state.adminProfileSnapshots = state.adminProfileSnapshots || {};
+    state.adminProfileSnapshots[newProfile.id] = newSnap;
+
+    if (type === "profile_updated" && changes.length === 0) {
+      return null;
+    }
+
+    const now = Date.now();
+    const notice = {
+      id: `pn_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      childId: newProfile.id,
+      childName: newProfile.name || "Bé",
+      childAvatar: newProfile.avatar || "🧒",
+      parentId: newProfile.ownerParentId || (state.parents[0] && state.parents[0].id) || "",
+      parentName: getParentNameById(newProfile.ownerParentId || (state.parents[0] && state.parents[0].id)),
+      createdAt: now,
+      updatedAt: now,
+      dateLabel: formatSyncClock(),
+      affectsCurriculum: type === "new_child" ? true : changes.some((c) => c.affectsCurriculum),
+      changes,
+      profileSnapshot: newSnap,
+      status: "unread",
+      handledAction: "",
+      handledAt: 0,
+      curriculumId: null
+    };
+
+    state.profileChangeNotices = Array.isArray(state.profileChangeNotices) ? state.profileChangeNotices : [];
+    state.profileChangeNotices.unshift(notice);
+    if (state.profileChangeNotices.length > 120) {
+      state.profileChangeNotices = state.profileChangeNotices.slice(0, 120);
+    }
+    return notice;
+  }
+
+  function reconcileAdminProfileSnapshots(opts) {
+    const emitNotices = Boolean(opts && opts.emitNotices);
+    const hadBaseline = Boolean(state.adminProfileSnapshots && typeof state.adminProfileSnapshots === "object");
+    if (!hadBaseline) {
+      state.adminProfileSnapshots = {};
+      (state.profiles || []).forEach((pr) => {
+        if (pr && pr.id) {
+          state.adminProfileSnapshots[pr.id] = buildProfileSnapshot(pr);
+        }
+      });
+      return false;
+    }
+
+    let createdAny = false;
+    state.profileChangeNotices = Array.isArray(state.profileChangeNotices) ? state.profileChangeNotices : [];
+
+    (state.profiles || []).forEach((pr) => {
+      if (!pr || !pr.id) return;
+      const newSnap = buildProfileSnapshot(pr);
+      const prevSnap = state.adminProfileSnapshots[pr.id];
+
+      if (!prevSnap) {
+        if (emitNotices) {
+          const alreadyNotified = state.profileChangeNotices.some(
+            (n) => n && n.childId === pr.id && n.type === "new_child"
+          );
+          if (!alreadyNotified) {
+            recordProfileChangeNotice("new_child", pr, null);
+            createdAny = true;
+            return;
+          }
+        }
+        state.adminProfileSnapshots[pr.id] = newSnap;
+      } else {
+        const changes = computeProfileFieldChanges(prevSnap, newSnap);
+        if (changes.length > 0) {
+          if (emitNotices) {
+            const latestForChild = state.profileChangeNotices.find((n) => n && n.childId === pr.id);
+            const alreadyMatchedLatest =
+              latestForChild &&
+              latestForChild.profileSnapshot &&
+              computeProfileFieldChanges(latestForChild.profileSnapshot, newSnap).length === 0;
+            if (!alreadyMatchedLatest) {
+              const now = Date.now();
+              state.profileChangeNotices.unshift({
+                id: `pn_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                type: "profile_updated",
+                childId: pr.id,
+                childName: pr.name || "Bé",
+                childAvatar: pr.avatar || "🧒",
+                parentId: pr.ownerParentId || "",
+                parentName: getParentNameById(pr.ownerParentId),
+                createdAt: now,
+                updatedAt: now,
+                dateLabel: formatSyncClock(),
+                affectsCurriculum: changes.some((c) => c.affectsCurriculum),
+                changes,
+                profileSnapshot: newSnap,
+                status: "unread",
+                handledAction: "",
+                handledAt: 0,
+                curriculumId: null
+              });
+              createdAny = true;
+            }
+          }
+          state.adminProfileSnapshots[pr.id] = newSnap;
+        }
+      }
+    });
+
+    return createdAny;
+  }
+
+  function getUnreadProfileNoticesCount() {
+    return (state.profileChangeNotices || []).filter((n) => n && n.status !== "handled").length;
+  }
+
+  function getMatchingCustomCurriculums(profile) {
+    if (!profile || !Array.isArray(state.customCurriculums) || !state.customCurriculums.length) return [];
+    const age = Number(profile.age || 0);
+    return state.customCurriculums
+      .filter((c) => {
+        if (!c || c.isActive === false || !Array.isArray(c.lessons) || !c.lessons.length) return false;
+        if (c.applyScope === "age_group") {
+          const minA = Number(c.minAge !== undefined ? c.minAge : 3);
+          const maxA = Number(c.maxAge !== undefined ? c.maxAge : 18);
+          return Boolean(profile.screenAllowed) && age >= minA && age <= maxA;
+        }
+        return Array.isArray(c.targetChildIds) && c.targetChildIds.includes(profile.id);
+      })
+      .sort((a, b) => {
+        const aSpecific = a.applyScope === "age_group" ? 1 : 0;
+        const bSpecific = b.applyScope === "age_group" ? 1 : 0;
+        if (aSpecific !== bSpecific) return aSpecific - bSpecific;
+        return Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0);
+      });
+  }
+
+  function getCurriculumsForChild(childId) {
+    const profile = getChildByIdEnriched(childId);
+    if (!profile) return [];
+    return getMatchingCustomCurriculums(profile);
+  }
+
   function getAvailableLessons(profileObj, pStateObj) {
     const profile = profileObj || getProfile();
     if (!profile) return [];
     const pState = pStateObj || getPState(profile.id);
+
+    const matchingCurrs = getMatchingCustomCurriculums(profile);
+    const replaceCurrs = matchingCurrs.filter((c) => c.deliveryMode === "replace");
+    const customMap = pState.customOpenQuestions || {};
+
+    const applyOpenQOverrides = (list) =>
+      list.map((l) => {
+        const ov = customMap[l.id];
+        if (!ov) return l;
+        return {
+          ...l,
+          _origHasOpenQuestion: Boolean(l.hasOpenQuestion),
+          hasOpenQuestion: true,
+          openQuestion: ov.openQuestion,
+          parentRubric: ov.parentRubric || "Đánh giá 1–5 sao theo khả năng tự suy nghĩ và lập luận của con.",
+          isCustomOpenQ: true
+        };
+      });
+
+    const flattenCurriculumLessons = (currs) => {
+      const seenIds = new Set();
+      const out = [];
+      currs.forEach((curr) => {
+        (curr.lessons || []).forEach((rawL, idx) => {
+          if (!rawL || !rawL.id || seenIds.has(rawL.id)) return;
+          seenIds.add(rawL.id);
+          const eff = applyLessonOverride(rawL);
+          const cleanDay = String(eff.dayLabel || "").trim();
+          out.push({
+            ...eff,
+            isCurriculumLesson: true,
+            _curriculumId: curr.id,
+            _curriculumTitle: curr.title || "Bộ giáo trình riêng",
+            dayLabel: cleanDay || `Giáo trình • Bài ${idx + 1}`,
+            personalReason: `Bộ giáo trình: ${curr.title || "Giáo trình riêng"}`
+          });
+        });
+      });
+      return out;
+    };
+
+    if (replaceCurrs.length > 0 && profile.screenAllowed) {
+      // Nếu có bộ giáo trình "Lộ trình chính" riêng cho bé, ưu tiên bộ đó (cùng các bộ gán riêng khác cho bé nếu có)
+      const specificReplace = replaceCurrs.filter((c) => c.applyScope !== "age_group");
+      const chosenCurrs =
+        specificReplace.length > 0
+          ? matchingCurrs.filter((c) => c.applyScope !== "age_group")
+          : [replaceCurrs[0]];
+      const result = flattenCurriculumLessons(chosenCurrs);
+      const seenIds = new Set(result.map((l) => l.id));
+      const seenKeys = new Set(result.map((l) => l.topicKey || Advisor.normalizeTopicKey(l.title || l.id)));
+
+      const extras = [];
+      if (pState.moneySeriesAdded) extras.push(...AppData.moneySeriesLessons);
+      if (Array.isArray(pState.aiLessons) && pState.aiLessons.length) extras.push(...pState.aiLessons);
+      extras
+        .map((l) => applyLessonOverride(l))
+        .forEach((l) => {
+          const k = l.topicKey || Advisor.normalizeTopicKey(l.title || l.id);
+          if (seenIds.has(l.id) || seenKeys.has(k)) return;
+          seenIds.add(l.id);
+          seenKeys.add(k);
+          result.push(l);
+        });
+
+      return applyOpenQOverrides(result);
+    }
+
+    const prependedLessons = profile.screenAllowed ? flattenCurriculumLessons(matchingCurrs) : [];
+    const prependedIds = new Set(prependedLessons.map((l) => l.id));
+    const prependedKeys = new Set(prependedLessons.map((l) => l.topicKey || Advisor.normalizeTopicKey(l.title || l.id)));
+
     const rawList = [...getAllBaseLessons()];
     if (pState.moneySeriesAdded) {
       rawList.push(...AppData.moneySeriesLessons);
@@ -468,27 +1019,18 @@
     if (Array.isArray(pState.aiLessons) && pState.aiLessons.length) {
       rawList.push(...pState.aiLessons);
     }
-    const seenKeys = new Set();
-    const uniqueList = rawList.filter((l) => {
-      const k = l.topicKey || Advisor.normalizeTopicKey(l.title || l.id);
-      if (seenKeys.has(k)) return false;
-      seenKeys.add(k);
-      return true;
-    });
+    const seenKeys = new Set(prependedKeys);
+    const uniqueList = rawList
+      .map((l) => applyLessonOverride(l))
+      .filter((l) => {
+        if (prependedIds.has(l.id)) return false;
+        const k = l.topicKey || Advisor.normalizeTopicKey(l.title || l.id);
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      });
     const sorted = Advisor.sortAndFilterLessons(profile, uniqueList);
-    const customMap = pState.customOpenQuestions || {};
-    return sorted.map((l) => {
-      const ov = customMap[l.id];
-      if (!ov) return l;
-      return {
-        ...l,
-        _origHasOpenQuestion: Boolean(l.hasOpenQuestion),
-        hasOpenQuestion: true,
-        openQuestion: ov.openQuestion,
-        parentRubric: ov.parentRubric || "Đánh giá 1–5 sao theo khả năng tự suy nghĩ và lập luận của con.",
-        isCustomOpenQ: true
-      };
-    });
+    return applyOpenQOverrides([...prependedLessons, ...sorted]);
   }
 
   function getCurrentLesson(profileObj, pStateObj) {
@@ -517,6 +1059,18 @@
   function getPendingRebuttalsCount(pState) {
     const map = (pState && pState.quizRebuttals) || {};
     return Object.values(map).filter((r) => r && r.childDecision === "disagree" && r.parentDecision === "pending").length;
+  }
+
+  function getAllParentReplies(pState) {
+    const map = (pState && pState.quizRebuttals) || {};
+    return Object.entries(map)
+      .map(([key, val]) => ({ key, ...val }))
+      .filter((r) => r && r.childDecision === "disagree" && (r.parentDecision === "approved" || r.parentDecision === "rejected"))
+      .sort((a, b) => Number(b.parentRepliedAt || 0) - Number(a.parentRepliedAt || 0));
+  }
+
+  function getUnreadParentReplies(pState) {
+    return getAllParentReplies(pState).filter((r) => !r.childSeenReply);
   }
 
   function showToast(msg) {
@@ -808,11 +1362,11 @@
 
         <div class="pin-keypad">
           ${["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-            .map((d) => `<button class="pin-key" onclick="App.pressPinKey('${d}')">${d}</button>`)
+            .map((d) => `<button type="button" class="pin-key" onclick="App.pressPinKey('${d}')">${d}</button>`)
             .join("")}
-          <button class="pin-key key-fn" onclick="App.clearPin()">Xóa</button>
-          <button class="pin-key" onclick="App.pressPinKey('0')">0</button>
-          <button class="pin-key key-fn" onclick="App.backspacePin()">⌫</button>
+          <button type="button" class="pin-key key-fn" onclick="App.clearPin()">Xóa</button>
+          <button type="button" class="pin-key" onclick="App.pressPinKey('0')">0</button>
+          <button type="button" class="pin-key key-fn" onclick="App.backspacePin()">⌫</button>
         </div>
 
         <div class="auth-link-row">
@@ -872,14 +1426,17 @@
                   .map((c) => {
                     const pName = getParentNameById(c.ownerParentId || state.parents[0].id);
                     const hasPin = Boolean(c.pin && /^\d{4}$/.test(c.pin));
+                    const unreadCount = getUnreadParentReplies(getPState(c.id)).length;
                     return `
                       <button class="child-login-card" onclick="App.chooseChildToLogin('${c.id}')">
                         <div style="display:flex; align-items:center; gap:12px;">
                           <div class="child-login-avatar">${escapeHtml(c.avatar || "🧒")}</div>
-                          <div>
+                          <div style="text-align:left;">
                             <div style="font-weight:800; font-size:16px; color:var(--text-main);">${escapeHtml(c.name)}</div>
                             ${
-                              hasMultipleParents
+                              unreadCount > 0
+                                ? `<div class="child-login-reply-pill">💌 ${unreadCount} lời nhắn mới từ Bố/Mẹ</div>`
+                                : hasMultipleParents
                                 ? `<div class="muted" style="font-size:12px;">Gia đình: <strong>${escapeHtml(pName)}</strong></div>`
                                 : `<div class="muted" style="font-size:12px;">Sẵn sàng cho chặng mới!</div>`
                             }
@@ -930,11 +1487,11 @@
 
         <div class="pin-keypad">
           ${["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-            .map((d) => `<button class="pin-key" onclick="App.pressChildPinKey('${d}')">${d}</button>`)
+            .map((d) => `<button type="button" class="pin-key" onclick="App.pressChildPinKey('${d}')">${d}</button>`)
             .join("")}
-          <button class="pin-key key-fn" onclick="App.clearChildPin()">Xóa</button>
-          <button class="pin-key" onclick="App.pressChildPinKey('0')">0</button>
-          <button class="pin-key key-fn" onclick="App.backspaceChildPin()">⌫</button>
+          <button type="button" class="pin-key key-fn" onclick="App.clearChildPin()">Xóa</button>
+          <button type="button" class="pin-key" onclick="App.pressChildPinKey('0')">0</button>
+          <button type="button" class="pin-key key-fn" onclick="App.backspaceChildPin()">⌫</button>
         </div>
 
         <p class="muted" style="font-size:12px; margin-top:12px;">
@@ -964,19 +1521,161 @@
     `;
   }
 
+  function renderChildReplyNoticeBanner(profile, pState) {
+    if (!profile || !pState) return "";
+    const unread = getUnreadParentReplies(pState);
+    if (!unread.length) return "";
+    const latest = unread[0];
+    const sender = latest.parentName || "Bố/Mẹ";
+    const preview =
+      latest.parentNote && latest.parentNote.trim()
+        ? `"${latest.parentNote.trim().slice(0, 72)}${latest.parentNote.trim().length > 72 ? "…" : ""}"`
+        : latest.parentDecision === "approved"
+        ? `Bố/Mẹ rất thích góc nhìn của con ở bài "${latest.lessonTitle}" (+${latest.points || 15}đ & ⭐ 1 Sao)!`
+        : `Bố/Mẹ đã phản hồi góc nhìn của con ở bài "${latest.lessonTitle}".`;
+
+    return `
+      <div class="child-reply-banner" role="button" tabindex="0" onclick="App.openChildReplyModal('unread')">
+        <div class="child-reply-banner-top">
+          <div class="child-reply-banner-icon">💌</div>
+          <div style="flex:1; min-width:0;">
+            <div class="child-reply-banner-title">
+              ${escapeHtml(sender)} vừa trả lời con!
+              <span class="child-reply-count-badge">${unread.length} mới</span>
+            </div>
+            <div class="child-reply-banner-preview">${escapeHtml(preview)}</div>
+          </div>
+        </div>
+        <div class="child-reply-banner-cta">Bấm vào đây để đọc ngay →</div>
+      </div>
+    `;
+  }
+
+  function renderChildReplyModal() {
+    let modal = document.getElementById("childReplyModal");
+    if (!modal && document.body && document.body.appendChild) {
+      modal = document.createElement("div");
+      modal.id = "childReplyModal";
+      modal.className = "modal-backdrop hidden";
+      modal.onclick = function (event) {
+        if (event.target === modal) window.App.closeChildReplyModal();
+      };
+      document.body.appendChild(modal);
+    }
+    if (!modal) return;
+
+    if (!childReplyModalMode || state.mode !== "child" || !loggedInChildId) {
+      modal.classList.add("hidden");
+      modal.innerHTML = "";
+      return;
+    }
+
+    const profile = getChildByIdEnriched(loggedInChildId);
+    if (!profile) {
+      modal.classList.add("hidden");
+      modal.innerHTML = "";
+      return;
+    }
+    const pState = getPState(profile.id);
+    const allReplies = getAllParentReplies(pState);
+    const unreadReplies = allReplies.filter((r) => !r.childSeenReply);
+    const listToShow = childReplyModalMode === "unread" && unreadReplies.length ? unreadReplies : allReplies;
+    const showingUnreadOnly = childReplyModalMode === "unread" && unreadReplies.length > 0 && allReplies.length > unreadReplies.length;
+
+    modal.innerHTML = `
+      <div class="child-reply-dialog" role="dialog" aria-modal="true">
+        <div class="child-reply-dialog-head">
+          <div>
+            <div class="child-reply-dialog-title">💌 Lời nhắn từ Bố/Mẹ</div>
+            <div class="muted" style="font-size:12px;">
+              ${unreadReplies.length > 0 ? `Con có ${unreadReplies.length} phản hồi mới chưa đọc` : `Tất cả ${allReplies.length} phản hồi từ Bố/Mẹ`}
+            </div>
+          </div>
+          <button type="button" class="child-reply-close-btn" onclick="App.closeChildReplyModal()" aria-label="Đóng">✕</button>
+        </div>
+
+        <div class="child-reply-dialog-body">
+          ${
+            listToShow.length
+              ? listToShow
+                  .map((r) => {
+                    const isApproved = r.parentDecision === "approved";
+                    const sender = r.parentName || "Bố/Mẹ";
+                    return `
+                      <div class="child-reply-item ${!r.childSeenReply ? "unread" : ""}">
+                        <div class="child-reply-item-meta">
+                          <span>${escapeHtml(r.dayLabel || "Bài học")} • ${escapeHtml(r.lessonTitle || "")}</span>
+                          ${!r.childSeenReply ? `<span class="tag tag-rose" style="font-size:10.5px; padding:2px 7px;">Mới</span>` : ""}
+                        </div>
+                        <div class="child-reply-item-q">${escapeHtml(r.questionText || "")}</div>
+                        <div class="child-reply-my-arg">
+                          <span class="child-reply-label">Góc nhìn con đã chia sẻ:</span>
+                          <div>“${escapeHtml(r.text || "")}”</div>
+                        </div>
+                        <div class="child-reply-verdict ${isApproved ? "approved" : "guided"}">
+                          ${
+                            isApproved
+                              ? `⭐ ${escapeHtml(sender)} rất thích góc nhìn của con! Thưởng +${r.points || 15} điểm &amp; 1 Sao phản biện.`
+                              : `📘 ${escapeHtml(sender)} đã đọc và cùng con trao đổi thêm về ý hay gợi ý của bài học.`
+                          }
+                        </div>
+                        ${
+                          r.parentNote && r.parentNote.trim()
+                            ? `<div class="child-reply-note-box">
+                                 <span class="child-reply-label">Lời nhắn của ${escapeHtml(sender)}:</span>
+                                 <div class="child-reply-note-text">“${escapeHtml(r.parentNote.trim())}”</div>
+                               </div>`
+                            : ""
+                        }
+                        <div class="child-reply-item-foot">
+                          <span class="muted" style="font-size:11px;">${r.parentRepliedAtLabel ? `Gửi lúc ${escapeHtml(r.parentRepliedAtLabel)}` : ""}</span>
+                          <button type="button" class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 10px; font-size:11.5px;" onclick="App.openLessonFromReply('${escapeHtml(r.lessonId)}', '${escapeHtml(r.key)}')">📖 Xem lại bài này</button>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `<div class="theory-box">Chưa có phản hồi nào từ Bố/Mẹ.</div>`
+          }
+          ${
+            showingUnreadOnly
+              ? `<button type="button" class="btn btn-outline btn-sm" style="width:100%; margin-top:4px;" onclick="App.openChildReplyModal('all')">Xem thêm các lời nhắn trước đây (${allReplies.length})</button>`
+              : ""
+          }
+        </div>
+
+        <div class="child-reply-dialog-foot">
+          ${
+            unreadReplies.length > 0
+              ? `<button type="button" class="btn btn-emerald" onclick="App.markAllParentRepliesRead()">✅ Con đã đọc rồi!</button>`
+              : `<button type="button" class="btn btn-primary" onclick="App.closeChildReplyModal()">Đóng lại</button>`
+          }
+        </div>
+      </div>
+    `;
+    modal.classList.remove("hidden");
+  }
+
   function renderHeroCard(pState, badgeText, totalPts, profile) {
     const hasPin = profile && profile.pin && /^\d{4}$/.test(profile.pin);
+    const allReplies = getAllParentReplies(pState);
+    const unreadCount = allReplies.filter((r) => !r.childSeenReply).length;
     return `
       <div class="card card-hero">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <span class="tag" style="background:rgba(255,255,255,0.22); color:#fff;">
             ${escapeHtml(badgeText)}
           </span>
-          <div style="display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <span style="font-size:13px; font-weight:800;">🏆 ${totalPts}đ</span>
             ${
               (pState.rebuttalStars || 0) > 0
                 ? `<span style="font-size:12px; font-weight:800; background:rgba(255,255,255,0.22); padding:2px 8px; border-radius:999px;">⭐ ${pState.rebuttalStars} sao</span>`
+                : ""
+            }
+            ${
+              allReplies.length > 0
+                ? `<button type="button" onclick="App.openChildReplyModal('${unreadCount > 0 ? "unread" : "all"}')" style="border:none; background:${unreadCount > 0 ? "#fbbf24" : "rgba(255,255,255,0.22)"}; color:${unreadCount > 0 ? "#1e1b4b" : "#fff"}; border-radius:999px; padding:3px 9px; font-size:11px; font-weight:800; cursor:pointer;">💌 ${unreadCount > 0 ? `${unreadCount} tin mới` : "Tin Bố/Mẹ"}</button>`
                 : ""
             }
             ${
@@ -1237,14 +1936,23 @@
     const lessons = getAvailableLessons(profile, pState);
     const currentLesson = getCurrentLesson(profile, pState);
     const lockedToday = isDailyLocked(pState);
-    const pct = lessons.length ? Math.round((pState.completedLessons.length / lessons.length) * 100) : 0;
+    const completedInCurrentSet = lessons.filter((l) => pState.completedLessons.includes(l.id)).length;
+    const pct = lessons.length ? Math.round((completedInCurrentSet / lessons.length) * 100) : 0;
+    const activeCurriculums = getMatchingCustomCurriculums(profile);
 
     return `
       <div class="card">
         <span class="tag tag-blue">🗺️ Hành trình của ${escapeHtml(profile.name)}</span>
         <h2>Bản đồ Khám phá</h2>
+        ${
+          activeCurriculums.length
+            ? `<div class="roadmap-curriculum-banner">
+                📘 <strong>Giáo trình riêng đang áp dụng:</strong> ${activeCurriculums.map((c) => escapeHtml(c.title)).join(" • ")}
+              </div>`
+            : ""
+        }
         <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:var(--text-soft);">
-          <span>Đã chinh phục ${pState.completedLessons.length}/${lessons.length} chặng</span>
+          <span>Đã chinh phục ${completedInCurrentSet}/${lessons.length} chặng</span>
           <span style="color:var(--primary);">${pct}%</span>
         </div>
         <div class="progress-track" style="margin-bottom:14px;">
@@ -1261,7 +1969,7 @@
                 <div>
                   <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:4px;">
                     <span class="tag tag-${l.pillarColor}">${escapeHtml(l.dayLabel)}</span>
-                    ${l.isCustomAdded ? `<span class="tag tag-amber">✨ Đặc biệt</span>` : ""}
+                    ${l.isCurriculumLesson ? `<span class="tag tag-violet">📘 Giáo trình mới</span>` : l.isCustomAdded ? `<span class="tag tag-amber">✨ Đặc biệt</span>` : ""}
                   </div>
                   <div style="font-weight:800; font-size:14.5px; color:var(--text-main);">${escapeHtml(l.title)}</div>
                 </div>
@@ -1411,15 +2119,1135 @@
     `;
   }
 
+  function renderLessonRepoCard(item) {
+    const l = item.lesson;
+    const quizCount = Array.isArray(l.quiz) ? l.quiz.length : 0;
+    const theoryCount = Array.isArray(l.theory) ? l.theory.length : 0;
+    const hasOpen = Boolean(l.openQuestion && String(l.openQuestion).trim());
+    return `
+      <div class="repo-lesson-item ${item.isEdited ? "repo-edited" : ""}">
+        <div class="repo-lesson-head">
+          <span class="repo-seq-badge">${escapeHtml(item.seqLabel)}</span>
+          <div style="flex:1; min-width:0;">
+            <div class="repo-lesson-title">${escapeHtml(l.title || "(Chưa có tiêu đề)")}</div>
+            <div class="repo-lesson-meta">
+              <span class="tag tag-${escapeHtml(l.pillarColor || "blue")}" style="font-size:10.5px; padding:2px 7px;">${escapeHtml(l.pillar || "Kỹ năng mềm")}</span>
+              <span class="repo-age-pill">🎂 ${item.minAge}–${item.maxAge} tuổi</span>
+              <span class="repo-src-pill">${escapeHtml(item.sourceLabel)}</span>
+              ${item.isEdited ? `<span class="tag tag-amber" style="font-size:10.5px; padding:2px 7px;">✏️ Đã sửa</span>` : ""}
+            </div>
+          </div>
+        </div>
+        <div class="repo-lesson-summary">
+          ${escapeHtml((l.hook || l.visualStory || "").slice(0, 125))}${(l.hook || l.visualStory || "").length > 125 ? "…" : ""}
+        </div>
+        <div class="repo-lesson-foot">
+          <span class="muted" style="font-size:11.5px;">📚 ${theoryCount} ý lý thuyết • 🎯 ${quizCount} câu tình huống${hasOpen ? " • 💬 Có câu hỏi mở" : ""}</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${
+              item.isBuiltIn && item.isEdited
+                ? `<button type="button" class="btn btn-outline btn-sm" style="min-height:32px; padding:4px 9px; font-size:11.5px;" onclick="App.resetRepoLessonToDefault('${escapeHtml(item.id)}')">🔄 Gốc</button>`
+                : ""
+            }
+            <button type="button" class="btn btn-primary btn-sm" style="min-height:32px; padding:4px 11px; font-size:12px;" onclick="App.openLessonRepoEditor('${escapeHtml(item.id)}')">✏️ Chỉnh sửa</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLessonRepoListHtml(catalog) {
+    const filtered = filterMasterCatalog(catalog, lessonRepoSearch, lessonRepoAgeFilter);
+    if (!filtered.length) {
+      return `
+        <div class="theory-box" style="margin-top:8px;">
+          Không tìm thấy bài học nào khớp với từ khóa <strong>"${escapeHtml(lessonRepoSearch)}"</strong>${lessonRepoAgeFilter !== "ALL" ? " trong nhóm tuổi đang chọn" : ""}.
+        </div>
+      `;
+    }
+
+    // Khi chọn 1 nhóm tuổi cụ thể hoặc lọc bài đã sửa hoặc đang tìm kiếm: hiển thị danh sách phẳng gọn gàng (giữ nguyên số thứ tự gốc #01..#N)
+    if (lessonRepoAgeFilter !== "ALL") {
+      const activeGroup = LESSON_REPO_AGE_GROUPS.find((g) => g.id === lessonRepoAgeFilter);
+      const headerLabel =
+        lessonRepoAgeFilter === "EDITED"
+          ? `✏️ Bài học đã chỉnh sửa / tự tạo (${filtered.length} bài)`
+          : `${activeGroup ? activeGroup.label : "Nhóm tuổi"} — Phù hợp cho độ tuổi này (${filtered.length} bài)`;
+      return `
+        <div class="repo-age-group">
+          <div class="repo-age-group-header">${escapeHtml(headerLabel)}</div>
+          ${filtered.map((item) => renderLessonRepoCard(item)).join("")}
+        </div>
+      `;
+    }
+
+    // Khi xem "Tất cả": xếp theo từng nhóm lứa tuổi rõ ràng, số thứ tự liên tục #01 -> #N
+    return LESSON_REPO_AGE_GROUPS.map((grp) => {
+      const items = filtered.filter((it) => it.ageGroupId === grp.id);
+      if (!items.length) return "";
+      const firstSeq = items[0].seqLabel;
+      const lastSeq = items[items.length - 1].seqLabel;
+      return `
+        <div class="repo-age-group">
+          <div class="repo-age-group-header">
+            <span>${escapeHtml(grp.label)}</span>
+            <span class="repo-group-count">${items.length} bài (${firstSeq}${items.length > 1 ? ` – ${lastSeq}` : ""})</span>
+          </div>
+          ${items.map((item) => renderLessonRepoCard(item)).join("")}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderLessonRepoEditor() {
+    const d = draftRepoLesson;
+    const meta = draftRepoLessonMeta || { isBuiltIn: false, isEdited: false, seqLabel: "Mới", sourceLabel: "Bài tự tạo" };
+    if (!d) return "";
+    const isNew = editingRepoLessonId === "NEW";
+    const isCurrLesson = Boolean(meta.curriculumDraftMode && draftCurriculum);
+    const theoryText = Array.isArray(d.theory) ? d.theory.join("\n") : "";
+    const quizList = Array.isArray(d.quiz) ? d.quiz : [];
+    const colorOptions = [
+      { id: "blue", label: "🔵 Xanh dương (Tư duy / Phản biện)" },
+      { id: "rose", label: "🩷 Hồng (Cảm xúc / Thấu hiểu)" },
+      { id: "amber", label: "🟠 Cam (Tò mò / Đồng tiền)" },
+      { id: "violet", label: "🟣 Tím (Tâm lý xã hội / Bản lĩnh)" },
+      { id: "green", label: "🟢 Xanh lá (Nhân cách / Đạo đức)" }
+    ];
+    const ageNums = [];
+    for (let a = 3; a <= 18; a++) ageNums.push(a);
+
+    return `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="repo-seq-badge">${escapeHtml(meta.seqLabel || "Mới")}</span>
+            <span class="tag tag-violet">${isCurrLesson ? "📘 Bài thuộc giáo trình" : isNew ? "➕ Tạo bài học mới" : "✏️ Chỉnh sửa nội dung"}</span>
+            ${meta.isEdited ? `<span class="tag tag-amber">Đã tùy chỉnh</span>` : ""}
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.cancelLessonRepoEditor()">${isCurrLesson ? "← Quay lại Bộ giáo trình" : "← Quay lại Kho"}</button>
+        </div>
+
+        <h2 style="margin-top:4px;">${isNew ? (isCurrLesson ? "Soạn Bài Mới Cho Bộ Giáo Trình" : "Soạn Bài Học Mới Vào Kho") : escapeHtml(d.title || "Chỉnh sửa bài học")}</h2>
+        <p class="muted" style="font-size:12px;">${
+          isCurrLesson
+            ? `Đang soạn bài cho bộ giáo trình <strong>${escapeHtml(draftCurriculum.title || "Bộ giáo trình mới")}</strong>. Bấm <strong>Lưu bài vào bộ giáo trình</strong> để đưa vào danh sách bài.`
+            : `Thay đổi sau khi bấm <strong>Lưu bài học</strong> sẽ áp dụng ngay vào lộ trình học của bé${isCloudSyncReady() ? " và tự đồng bộ lên Server Firebase" : ""}.`
+        }</p>
+
+        <label class="form-label">1. Tên bài học *</label>
+        <input type="text" id="repoEdTitle" value="${escapeHtml(d.title || "")}" placeholder="Nhập tên bài học..." />
+
+        <div class="repo-form-row">
+          <div>
+            <label class="form-label">2. Trụ cột kỹ năng</label>
+            <input type="text" id="repoEdPillar" value="${escapeHtml(d.pillar || "")}" placeholder="VD: Tư duy phản biện" />
+          </div>
+          <div>
+            <label class="form-label">3. Màu chủ đề</label>
+            <select id="repoEdColor">
+              ${colorOptions.map((c) => `<option value="${c.id}" ${d.pillarColor === c.id ? "selected" : ""}>${c.label}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="repo-form-row">
+          <div>
+            <label class="form-label">4. Độ tuổi từ (Min)</label>
+            <select id="repoEdMinAge">
+              ${ageNums.map((a) => `<option value="${a}" ${Number(d.minAge) === a ? "selected" : ""}>${a} tuổi</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Đến (Max)</label>
+            <select id="repoEdMaxAge">
+              ${ageNums.map((a) => `<option value="${a}" ${Number(d.maxAge) === a ? "selected" : ""}>${a} tuổi</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="repo-form-row">
+          <div>
+            <label class="form-label">5. Nhãn bài / Ngày</label>
+            <input type="text" id="repoEdDayLabel" value="${escapeHtml(d.dayLabel || "")}" placeholder="VD: Ngày 1 hoặc Chuyên đề" />
+          </div>
+          <div>
+            <label class="form-label">Tranh minh họa</label>
+            <select id="repoEdImage">
+              ${LESSON_IMAGE_OPTIONS.map((img) => `<option value="${img.path}" ${d.image === img.path ? "selected" : ""}>${img.label}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <label class="form-label">6. Chú thích tranh minh họa</label>
+        <input type="text" id="repoEdImageCaption" value="${escapeHtml(d.imageCaption || "")}" placeholder="Mô tả ngắn cho tranh tình huống..." />
+
+        <label class="form-label">7. Bước 1 — Câu hỏi mở đầu kích thích tò mò (Hook)</label>
+        <textarea id="repoEdHook" rows="3" placeholder="Câu hỏi gợi mở gây tò mò cho bé...">${escapeHtml(d.hook || "")}</textarea>
+
+        <label class="form-label">8. Bước 2 — Lý thuyết cốt lõi (mỗi dòng là 1 gạch đầu dòng)</label>
+        <textarea id="repoEdTheory" rows="5" placeholder="Ý 1...\nÝ 2...\nÝ 3...">${escapeHtml(theoryText)}</textarea>
+
+        <label class="form-label">9. Bước 3 — Truyện tình huống minh họa</label>
+        <textarea id="repoEdStory" rows="4" placeholder="Câu chuyện tình huống sinh động gần gũi với bé...">${escapeHtml(d.visualStory || "")}</textarea>
+
+        <div style="margin-top:14px; padding-top:12px; border-top:1.5px dashed var(--border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <label class="form-label" style="margin:0;">10. Bước 4 — Tình huống lựa chọn (${quizList.length} câu)</label>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.addRepoQuizQuestion()">➕ Thêm câu hỏi</button>
+          </div>
+          ${
+            quizList.length
+              ? quizList
+                  .map((q, qIdx) => {
+                    const opts = Array.isArray(q.options) ? q.options : [];
+                    return `
+                      <div class="repo-quiz-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+                          <strong style="font-size:13px; color:var(--primary);">🎯 Câu tình huống #${qIdx + 1}</strong>
+                          <button type="button" class="btn btn-outline btn-sm" style="min-height:28px; padding:2px 8px; font-size:11px; color:var(--rose); border-color:var(--rose);" onclick="App.removeRepoQuizQuestion(${qIdx})">🗑️ Xóa câu</button>
+                        </div>
+                        <textarea id="repoQText_${qIdx}" rows="2" placeholder="Nội dung câu hỏi tình huống...">${escapeHtml(q.q || "")}</textarea>
+                        <div class="repo-form-row" style="margin-bottom:8px;">
+                          <div>
+                            <label class="form-label" style="margin-top:0; font-size:11.5px;">Trụ cột điểm</label>
+                            <select id="repoQCat_${qIdx}" style="margin-bottom:0; font-size:12.5px;">
+                              <option value="curiosity" ${q.category === "curiosity" ? "selected" : ""}>🔍 Thám tử &amp; Phản biện</option>
+                              <option value="empathy" ${q.category === "empathy" ? "selected" : ""}>💛 Tâm lý &amp; Thấu hiểu</option>
+                              <option value="kindness" ${q.category === "kindness" ? "selected" : ""}>🌿 Nhân ái &amp; Đạo đức</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label class="form-label" style="margin-top:0; font-size:11.5px;">Điểm thưởng</label>
+                            <input type="number" id="repoQPts_${qIdx}" min="5" max="50" step="5" value="${Number(q.points || 15)}" style="margin-bottom:0; font-size:12.5px;" />
+                          </div>
+                        </div>
+
+                        <div style="font-size:12px; font-weight:700; color:var(--text-soft); margin-bottom:6px;">Các lựa chọn trả lời:</div>
+                        ${opts
+                          .map(
+                            (opt, oIdx) => `
+                              <div class="repo-opt-box">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">
+                                  <label class="repo-best-toggle">
+                                    <input type="checkbox" id="repoQOptBest_${qIdx}_${oIdx}" ${opt.best ? "checked" : ""} />
+                                    <span>⭐ Ý hay gợi ý (cộng điểm)</span>
+                                  </label>
+                                  ${
+                                    opts.length > 2
+                                      ? `<button type="button" class="btn btn-outline btn-sm" style="min-height:24px; padding:2px 7px; font-size:11px; color:var(--rose); border-color:var(--rose);" onclick="App.removeRepoQuizOption(${qIdx}, ${oIdx})">✕</button>`
+                                      : ""
+                                  }
+                                </div>
+                                <input type="text" id="repoQOptText_${qIdx}_${oIdx}" value="${escapeHtml(opt.text || "")}" placeholder="Nội dung lựa chọn ${oIdx + 1}..." style="margin-bottom:6px; font-size:13px;" />
+                                <textarea id="repoQOptFb_${qIdx}_${oIdx}" rows="2" placeholder="Phản hồi khi bé chọn phương án này..." style="margin-bottom:0; font-size:12.5px;">${escapeHtml(opt.feedback || "")}</textarea>
+                              </div>
+                            `
+                          )
+                          .join("")}
+                        <button type="button" class="btn btn-outline btn-sm" style="margin-top:6px; font-size:11.5px;" onclick="App.addRepoQuizOption(${qIdx})">➕ Thêm lựa chọn</button>
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `<p class="muted" style="font-size:12.5px;">Chưa có câu hỏi tình huống nào. Bấm "➕ Thêm câu hỏi" để tạo.</p>`
+          }
+        </div>
+
+        <div style="margin-top:14px; padding-top:12px; border-top:1.5px dashed var(--border);">
+          <label class="form-label" style="margin-top:0;">11. Câu hỏi mở để Bố/Mẹ trò chuyện cùng bé (để trống nếu không dùng)</label>
+          <textarea id="repoEdOpenQ" rows="3" placeholder="Câu hỏi mở cuối tuần / nâng cao...">${escapeHtml(d.openQuestion || "")}</textarea>
+
+          <label class="form-label">12. Gợi ý chấm sao (1–5 sao) cho Bố/Mẹ</label>
+          <textarea id="repoEdRubric" rows="2" placeholder="Gợi ý tiêu chí chấm sao...">${escapeHtml(d.parentRubric || "")}</textarea>
+
+          <label class="form-label">13. Nhiệm vụ thực hành ngoài đời thực (2 phút)</label>
+          <textarea id="repoEdMission" rows="2" placeholder="Nhiệm vụ cùng gia đình ngoài đời...">${escapeHtml(d.realLifeMission || "")}</textarea>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <button type="button" class="btn btn-emerald" style="flex:1;" onclick="App.saveLessonRepoEditor()">${isCurrLesson ? "💾 Lưu bài vào Bộ giáo trình" : "💾 Lưu thay đổi bài học"}</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.cancelLessonRepoEditor()">Hủy</button>
+          ${
+            !isCurrLesson && meta.isBuiltIn && meta.isEdited
+              ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--amber-deep); border-color:var(--amber);" onclick="App.resetRepoLessonToDefault('${escapeHtml(d.id)}')">🔄 Khôi phục bản gốc</button>`
+              : ""
+          }
+          ${
+            !isCurrLesson && !isNew && !meta.isBuiltIn
+              ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteCustomRepoLesson('${escapeHtml(d.id)}')">🗑️ Xóa bài học này</button>`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function renderProfileSnapshotHtml(snap, activeCurrs) {
+    if (!snap) return `<p class="muted" style="font-size:12px;">Chưa có dữ liệu hồ sơ chi tiết.</p>`;
+    const rows = [
+      { k: "Độ tuổi / Nhóm", v: `${snap.displayAge || "Chưa rõ"}${snap.dob ? ` (Sinh ${formatDobDisplay(snap.dob)})` : ""}${snap.bandLabel ? ` • ${snap.bandLabel}` : ""}` },
+      { k: "Giới tính", v: snap.genderLabel || "" },
+      { k: "Sở thích", v: [...(snap.interestLabels || []), ...(snap.customInterest ? [`✨ ${snap.customInterest}`] : [])].join(", ") },
+      { k: "Khí chất & Kênh học", v: [snap.temperamentLabel, snap.learningStyleLabel].filter(Boolean).join(" • ") },
+      { k: "Khi gặp xung đột", v: snap.conflictStyleLabel || "" },
+      { k: "Động lực học tập", v: snap.motivationLabel || "" },
+      { k: "Vị trí gia đình", v: snap.familyRoleLabel || "" },
+      { k: "Đặc tính cần bồi dưỡng", v: (snap.traitLabels || []).join(", ") },
+      { k: "Thách thức gần đây", v: snap.recentChallenge || "" },
+      { k: "Ghi chú Bố/Mẹ", v: snap.note || "" }
+    ].filter((r) => r.v && String(r.v).trim());
+
+    return `
+      <div class="repo-profile-grid">
+        ${rows
+          .map(
+            (r) => `
+              <div class="repo-profile-row">
+                <span class="repo-profile-k">${escapeHtml(r.k)}:</span>
+                <span class="repo-profile-v">${escapeHtml(r.v)}</span>
+              </div>
+            `
+          )
+          .join("")}
+        ${
+          Array.isArray(activeCurrs)
+            ? `<div class="repo-profile-row">
+                <span class="repo-profile-k">Giáo trình hiện tại:</span>
+                <span class="repo-profile-v">${
+                  activeCurrs.length
+                    ? activeCurrs.map((c) => `📘 ${escapeHtml(c.title)} (${(c.lessons || []).length} bài)`).join("; ")
+                    : "Đang dùng giáo trình mặc định theo độ tuổi"
+                }</span>
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function renderRepoNoticesView() {
+    const allNotices = (state.profileChangeNotices || [])
+      .filter(Boolean)
+      .slice()
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const unreadList = allNotices.filter((n) => n.status !== "handled");
+    const handledList = allNotices.filter((n) => n.status === "handled");
+    const allChildren = (state.profiles || []).map((pr) => Advisor.enrichProfile(pr));
+
+    let bodyHtml = "";
+    if (repoNoticeFilter === "children") {
+      bodyHtml = allChildren.length
+        ? allChildren
+            .map((c) => {
+              const parentName = getParentNameById(c.ownerParentId || (state.parents[0] && state.parents[0].id));
+              const activeCurrs = getMatchingCustomCurriculums(c);
+              const unreadForChild = unreadList.filter((n) => n.childId === c.id).length;
+              const snap = buildProfileSnapshot(c);
+              return `
+                <div class="repo-notice-card ${unreadForChild > 0 ? "is-unread" : ""}">
+                  <div class="repo-notice-head">
+                    <div class="repo-notice-avatar">${escapeHtml(c.avatar || "🧒")}</div>
+                    <div style="flex:1; min-width:0;">
+                      <div class="repo-notice-title">${escapeHtml(c.name)} <span style="color:var(--primary);">(${escapeHtml(c.ageInfo.displayAge)})</span></div>
+                      <div class="repo-notice-sub">👤 Phụ huynh: <strong>${escapeHtml(parentName)}</strong> • ${escapeHtml(c.band.label)}</div>
+                    </div>
+                    ${unreadForChild > 0 ? `<span class="tag tag-rose" style="font-size:10.5px;">🔔 ${unreadForChild} mới</span>` : ""}
+                  </div>
+                  <div class="repo-curr-status-line">
+                    ${
+                      activeCurrs.length
+                        ? `<span class="tag tag-violet" style="font-size:11px;">📘 ${escapeHtml(activeCurrs[0].title)} (${(activeCurrs[0].lessons || []).length} bài)${activeCurrs.length > 1 ? ` +${activeCurrs.length - 1}` : ""}</span>`
+                        : `<span class="tag tag-amber" style="font-size:11px;">Chưa có bộ giáo trình riêng (đang dùng mặc định)</span>`
+                    }
+                  </div>
+                  <details class="repo-profile-details">
+                    <summary>👁️ Xem toàn bộ hồ sơ của ${escapeHtml(c.name)}</summary>
+                    ${renderProfileSnapshotHtml(snap, activeCurrs)}
+                  </details>
+                  <div class="repo-notice-actions">
+                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="App.startCurriculumForChild('${escapeHtml(c.id)}')">📘 Tạo bộ giáo trình mới</button>
+                    ${
+                      activeCurrs.length
+                        ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.openCurriculumEditor('${escapeHtml(activeCurrs[0].id)}')">✏️ Sửa giáo trình</button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join("")
+        : `<div class="theory-box">Hiện chưa có hồ sơ bé nào trong hệ thống.</div>`;
+    } else {
+      const list =
+        repoNoticeFilter === "unread"
+          ? unreadList
+          : repoNoticeFilter === "handled"
+          ? handledList
+          : allNotices;
+
+      if (!list.length) {
+        const emptyMsg =
+          repoNoticeFilter === "unread"
+            ? "Hiện không có thông báo bé mới hoặc thay đổi hồ sơ nào chưa xử lý. Khi bất kỳ phụ huynh nào thêm bé mới hoặc cập nhật thông tin bé, thông báo chi tiết sẽ hiện ngay tại đây."
+            : repoNoticeFilter === "handled"
+            ? "Chưa có thông báo nào được đánh dấu đã xử lý."
+            : "Chưa ghi nhận thông báo bé mới hay thay đổi thông tin nào.";
+        bodyHtml = `
+          <div class="theory-box" style="margin-top:6px;">
+            <div style="font-weight:700; margin-bottom:4px;">✨ Đã cập nhật đầy đủ!</div>
+            <p class="muted" style="font-size:12.5px; margin-bottom:10px;">${emptyMsg}</p>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="App.setRepoNoticeFilter('children')">👶 Xem tất cả bé (${allChildren.length})</button>
+              <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateCurriculum()">➕ Chủ động tạo bộ giáo trình</button>
+            </div>
+          </div>
+        `;
+      } else {
+        bodyHtml = list
+          .map((n) => {
+            const isUnread = n.status !== "handled";
+            const isNewChild = n.type === "new_child";
+            const currentChild = getChildByIdEnriched(n.childId);
+            const activeCurrs = currentChild ? getMatchingCustomCurriculums(currentChild) : [];
+            const linkedCurr = n.curriculumId
+              ? (state.customCurriculums || []).find((c) => c && c.id === n.curriculumId)
+              : null;
+            const snap = currentChild ? buildProfileSnapshot(currentChild) : n.profileSnapshot;
+            const changes = Array.isArray(n.changes) ? n.changes : [];
+
+            return `
+              <div class="repo-notice-card ${isUnread ? "is-unread" : "is-handled"} ${isNewChild ? "is-new-child" : "is-profile-edit"}">
+                <div class="repo-notice-badges">
+                  <span class="tag ${isNewChild ? "tag-green" : "tag-amber"}" style="font-size:10.5px;">
+                    ${isNewChild ? "🆕 Bé mới" : "✏️ Thay đổi thông tin"}
+                  </span>
+                  ${
+                    n.affectsCurriculum && isUnread
+                      ? `<span class="tag tag-violet" style="font-size:10.5px;">💡 Nên tạo / cập nhật giáo trình</span>`
+                      : ""
+                  }
+                  ${
+                    !isUnread
+                      ? `<span class="tag tag-blue" style="font-size:10.5px;">${
+                          n.handledAction === "curriculum_created" ? "✅ Đã tạo giáo trình" : "✅ Đã xem"
+                        }</span>`
+                      : `<span class="tag tag-rose" style="font-size:10.5px;">Mới</span>`
+                  }
+                  ${!currentChild ? `<span class="tag tag-rose" style="font-size:10.5px;">Hồ sơ đã xóa</span>` : ""}
+                </div>
+
+                <div class="repo-notice-head">
+                  <div class="repo-notice-avatar">${escapeHtml((currentChild && currentChild.avatar) || n.childAvatar || "🧒")}</div>
+                  <div style="flex:1; min-width:0;">
+                    <div class="repo-notice-title">
+                      ${escapeHtml((currentChild && currentChild.name) || n.childName || "Bé")}
+                      ${
+                        snap && snap.displayAge
+                          ? `<span style="color:var(--primary);">(${escapeHtml(snap.displayAge)})</span>`
+                          : ""
+                      }
+                    </div>
+                    <div class="repo-notice-sub">
+                      👤 Phụ huynh: <strong>${escapeHtml(n.parentName || "Phụ Huynh")}</strong> • 🕒 ${escapeHtml(n.dateLabel || "")}
+                    </div>
+                  </div>
+                </div>
+
+                ${
+                  isNewChild
+                    ? `<div class="repo-diff-box is-new">
+                        <div class="repo-diff-title">📋 Tóm tắt bé mới thêm:</div>
+                        <div class="repo-diff-item">• <strong>Độ tuổi:</strong> ${escapeHtml((snap && snap.displayAge) || "Chưa rõ")}${snap && snap.bandLabel ? ` (${escapeHtml(snap.bandLabel)})` : ""} • ${escapeHtml((snap && snap.genderLabel) || "")}</div>
+                        ${snap && snap.interestLabels && snap.interestLabels.length ? `<div class="repo-diff-item">• <strong>Sở thích:</strong> ${escapeHtml(snap.interestLabels.join(", "))}${snap.customInterest ? `, ✨ ${escapeHtml(snap.customInterest)}` : ""}</div>` : snap && snap.customInterest ? `<div class="repo-diff-item">• <strong>Sở thích riêng:</strong> ✨ ${escapeHtml(snap.customInterest)}</div>` : ""}
+                        ${snap && snap.traitLabels && snap.traitLabels.length ? `<div class="repo-diff-item">• <strong>Đặc tính ưu tiên:</strong> ${escapeHtml(snap.traitLabels.join(", "))}</div>` : ""}
+                        ${snap && snap.recentChallenge ? `<div class="repo-diff-item">• <strong>Thách thức gần đây:</strong> ${escapeHtml(snap.recentChallenge)}</div>` : ""}
+                        ${snap && snap.note ? `<div class="repo-diff-item">• <strong>Ghi chú:</strong> ${escapeHtml(snap.note)}</div>` : ""}
+                      </div>`
+                    : `<div class="repo-diff-box">
+                        <div class="repo-diff-title">🔍 Chi tiết thay đổi (${changes.length} mục):</div>
+                        ${changes
+                          .map(
+                            (ch) => `
+                              <div class="repo-diff-item">
+                                <strong>${escapeHtml(ch.label)}:</strong>
+                                <span class="repo-diff-old">${escapeHtml(ch.from)}</span>
+                                <span class="repo-diff-arrow">→</span>
+                                <span class="repo-diff-new">${escapeHtml(ch.to)}</span>
+                              </div>
+                            `
+                          )
+                          .join("")}
+                      </div>`
+                }
+
+                <details class="repo-profile-details">
+                  <summary>👁️ Xem đầy đủ hồ sơ &amp; giáo trình hiện tại của bé</summary>
+                  ${renderProfileSnapshotHtml(snap, activeCurrs)}
+                </details>
+
+                ${
+                  linkedCurr
+                    ? `<div class="repo-linked-curr">
+                        <span>📘 Đã gắn bộ giáo trình: <strong>${escapeHtml(linkedCurr.title)}</strong> (${(linkedCurr.lessons || []).length} bài)</span>
+                        <button type="button" class="btn btn-outline btn-sm" style="min-height:28px; padding:3px 9px; font-size:11.5px;" onclick="App.openCurriculumEditor('${escapeHtml(linkedCurr.id)}')">✏️ Mở</button>
+                      </div>`
+                    : ""
+                }
+
+                <div class="repo-notice-actions">
+                  ${
+                    currentChild
+                      ? `<button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="App.startCurriculumFromNotice('${escapeHtml(n.id)}')">📘 Tạo bộ giáo trình mới</button>`
+                      : ""
+                  }
+                  ${
+                    isUnread
+                      ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.markProfileNoticeHandled('${escapeHtml(n.id)}', true)">✅ Đã xem</button>`
+                      : `<button type="button" class="btn btn-outline btn-sm" onclick="App.markProfileNoticeHandled('${escapeHtml(n.id)}', false)">🔄 Mở lại</button>`
+                  }
+                  <button type="button" class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose); padding:4px 9px;" onclick="App.deleteProfileNotice('${escapeHtml(n.id)}')" title="Xóa thông báo">🗑️</button>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+      }
+    }
+
+    return `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <div>
+            <span class="tag tag-rose">🔔 Thông báo hồ sơ bé</span>
+            <h2 style="margin:6px 0 2px;">Bé mới &amp; Thay đổi thông tin</h2>
+            <p class="muted" style="margin-bottom:0; font-size:12.5px;">
+              Theo dõi mọi bé mới hoặc thay đổi sở thích, độ tuổi, đặc tính để chủ động soạn bộ giáo trình riêng.
+            </p>
+          </div>
+          ${
+            unreadList.length > 0 && repoNoticeFilter !== "children"
+              ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.markAllProfileNoticesRead()">✅ Đọc hết (${unreadList.length})</button>`
+              : ""
+          }
+        </div>
+
+        <div class="repo-age-chips" style="margin-top:8px;">
+          <button type="button" class="repo-chip ${repoNoticeFilter === "unread" ? "active" : ""}" onclick="App.setRepoNoticeFilter('unread')">🔔 Chưa xử lý (${unreadList.length})</button>
+          <button type="button" class="repo-chip ${repoNoticeFilter === "all" ? "active" : ""}" onclick="App.setRepoNoticeFilter('all')">📋 Tất cả (${allNotices.length})</button>
+          <button type="button" class="repo-chip ${repoNoticeFilter === "handled" ? "active" : ""}" onclick="App.setRepoNoticeFilter('handled')">✅ Đã xử lý (${handledList.length})</button>
+          <button type="button" class="repo-chip ${repoNoticeFilter === "children" ? "active" : ""}" onclick="App.setRepoNoticeFilter('children')">👶 Tất cả bé (${allChildren.length})</button>
+        </div>
+
+        ${bodyHtml}
+      </div>
+    `;
+  }
+
+  function renderRepoCurriculumsView() {
+    const list = (state.customCurriculums || [])
+      .filter(Boolean)
+      .slice()
+      .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+
+    return `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <span class="tag tag-violet">📘 Bộ giáo trình tự tạo</span>
+            <h2 style="margin:6px 0 2px;">Quản lý Bộ Giáo Trình (${list.length})</h2>
+            <p class="muted" style="margin-bottom:0; font-size:12.5px;">
+              Tạo lộ trình nhiều bài dành riêng cho từng bé hoặc nhóm tuổi — có thể soạn mới, chọn từ Kho bài học hoặc nhờ AI soạn nhanh.
+            </p>
+          </div>
+          <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateCurriculum()">➕ Tạo bộ mới</button>
+        </div>
+
+        ${
+          list.length
+            ? list
+                .map((c) => {
+                  const lessons = Array.isArray(c.lessons) ? c.lessons : [];
+                  const isActive = c.isActive !== false;
+                  const targetPills =
+                    c.applyScope === "age_group"
+                      ? `<span class="repo-age-pill">🌍 Nhóm tuổi ${Number(c.minAge || 3)}–${Number(c.maxAge || 18)} tuổi</span>`
+                      : (c.targetChildIds || [])
+                          .map((cid) => {
+                            const ch = getChildByIdEnriched(cid);
+                            if (!ch) return `<span class="repo-src-pill">Bé đã xóa</span>`;
+                            return `<span class="repo-child-pill">${escapeHtml(ch.avatar || "🧒")} ${escapeHtml(ch.name)} (${escapeHtml(ch.ageInfo.displayAge)})</span>`;
+                          })
+                          .join("") || `<span class="repo-src-pill">Chưa gắn bé</span>`;
+
+                  return `
+                    <div class="repo-curr-card ${isActive ? "" : "is-paused"}">
+                      <div class="repo-notice-badges" style="margin-bottom:6px;">
+                        <span class="tag ${isActive ? "tag-green" : "tag-amber"}" style="font-size:10.5px;">${isActive ? "🟢 Đang áp dụng" : "⏸️ Tạm tắt"}</span>
+                        <span class="tag ${c.deliveryMode === "replace" ? "tag-violet" : "tag-blue"}" style="font-size:10.5px;">
+                          ${c.deliveryMode === "replace" ? "📘 Lộ trình chính" : "⭐ Ưu tiên học trước"}
+                        </span>
+                        <span class="repo-age-pill">📚 ${lessons.length} bài học</span>
+                      </div>
+
+                      <div class="repo-lesson-title" style="font-size:15px;">${escapeHtml(c.title || "(Bộ giáo trình chưa đặt tên)")}</div>
+                      ${c.description ? `<div class="repo-lesson-summary" style="margin:4px 0 7px;">${escapeHtml(c.description)}</div>` : ""}
+
+                      <div class="repo-lesson-meta" style="margin-bottom:8px;">
+                        ${targetPills}
+                      </div>
+
+                      ${
+                        lessons.length
+                          ? `<div class="repo-curr-preview">
+                              ${lessons
+                                .slice(0, 4)
+                                .map(
+                                  (l, i) => `
+                                    <div class="repo-curr-preview-row">
+                                      <span class="repo-curr-idx">${i + 1}</span>
+                                      <span class="repo-curr-ltitle">${escapeHtml(l.title || "(Chưa có tên)")}</span>
+                                    </div>
+                                  `
+                                )
+                                .join("")}
+                              ${lessons.length > 4 ? `<div class="muted" style="font-size:11.5px; margin-top:3px;">… và ${lessons.length - 4} bài học khác</div>` : ""}
+                            </div>`
+                          : `<div class="muted" style="font-size:12px; margin-bottom:8px;">Chưa có bài học nào trong bộ này.</div>`
+                      }
+
+                      <div class="repo-notice-actions" style="margin-top:8px;">
+                        <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="App.openCurriculumEditor('${escapeHtml(c.id)}')">✏️ Sửa &amp; Quản lý bài</button>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="App.toggleCurriculumActive('${escapeHtml(c.id)}')">${isActive ? "⏸️ Tắt" : "▶️ Bật"}</button>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="App.duplicateCurriculum('${escapeHtml(c.id)}')" title="Nhân bản bộ giáo trình">📋</button>
+                        <button type="button" class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose); padding:4px 9px;" onclick="App.deleteCustomCurriculum('${escapeHtml(c.id)}')" title="Xóa bộ giáo trình">🗑️</button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")
+            : `<div class="theory-box">
+                <div style="font-weight:700; margin-bottom:4px;">📘 Chưa có bộ giáo trình riêng nào</div>
+                <p class="muted" style="font-size:12.5px; margin-bottom:10px;">
+                  Bạn có thể chủ động tạo bộ giáo trình riêng cho từng bé mới hoặc khi bé thay đổi sở thích/độ tuổi — bằng cách tự soạn bài, chọn ghép bài từ Kho, hoặc dùng AI soạn nhanh.
+                </p>
+                <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateCurriculum()">➕ Tạo Bộ Giáo Trình Đầu Tiên</button>
+              </div>`
+        }
+      </div>
+    `;
+  }
+
+  function getFilteredPickerCatalog(catalog) {
+    const d = draftCurriculum;
+    let baseList = catalog;
+    if (curriculumPickerAgeFilter === "MATCH" && d) {
+      let minA = Number(d.minAge || 3);
+      let maxA = Number(d.maxAge || 18);
+      if (d.applyScope !== "age_group" && Array.isArray(d.targetChildIds) && d.targetChildIds.length) {
+        const ages = d.targetChildIds
+          .map((cid) => getChildByIdEnriched(cid))
+          .filter(Boolean)
+          .map((ch) => Number(ch.age || 8));
+        if (ages.length) {
+          minA = Math.max(3, Math.floor(Math.min(...ages)));
+          maxA = Math.min(18, Math.ceil(Math.max(...ages)));
+        }
+      }
+      baseList = catalog.filter((it) => it.minAge <= maxA && it.maxAge >= minA);
+      if (!baseList.length) baseList = catalog;
+      return filterMasterCatalog(baseList, curriculumPickerSearch, "ALL");
+    }
+    return filterMasterCatalog(catalog, curriculumPickerSearch, curriculumPickerAgeFilter);
+  }
+
+  function renderCurriculumLessonPickerHtml(catalog) {
+    const filtered = getFilteredPickerCatalog(catalog);
+    const existingSourceIds = new Set(
+      ((draftCurriculum && draftCurriculum.lessons) || [])
+        .map((l) => l.sourceLessonId || l.id)
+        .filter(Boolean)
+    );
+    const existingKeys = new Set(
+      ((draftCurriculum && draftCurriculum.lessons) || [])
+        .map((l) => l.topicKey || Advisor.normalizeTopicKey(l.title))
+        .filter(Boolean)
+    );
+
+    if (!filtered.length) {
+      return `<div class="muted" style="font-size:12px; padding:8px 2px;">Không tìm thấy bài học phù hợp trong Kho.</div>`;
+    }
+
+    return filtered
+      .map((item) => {
+        const l = item.lesson;
+        const alreadyIn =
+          existingSourceIds.has(item.id) ||
+          existingKeys.has(l.topicKey || Advisor.normalizeTopicKey(l.title));
+        const isChecked = curriculumPickerSelectedIds.includes(item.id);
+        return `
+          <label class="curr-picker-row ${isChecked ? "is-selected" : ""} ${alreadyIn ? "is-added" : ""}">
+            <input
+              type="checkbox"
+              ${isChecked ? "checked" : ""}
+              onchange="App.toggleCurriculumPickerLesson('${escapeHtml(item.id)}')"
+            />
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:12.5px; font-weight:700; color:var(--text-main); line-height:1.35;">
+                <span style="color:var(--primary);">${escapeHtml(item.seqLabel)}</span> ${escapeHtml(l.title || "")}
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:3px; align-items:center;">
+                <span class="repo-age-pill">🎂 ${item.minAge}–${item.maxAge}t</span>
+                <span class="repo-src-pill">${escapeHtml(l.pillar || "Kỹ năng mềm")}</span>
+                ${alreadyIn ? `<span class="tag tag-green" style="font-size:10px; padding:1px 6px;">✓ Đã có trong bộ</span>` : ""}
+              </div>
+            </div>
+          </label>
+        `;
+      })
+      .join("");
+  }
+
+  function renderCurriculumEditor() {
+    const d = draftCurriculum;
+    if (!d) return "";
+    const isNew = editingCurriculumId === "NEW";
+    const allChildren = (state.profiles || []).map((pr) => Advisor.enrichProfile(pr));
+    const selectedChildren = (d.targetChildIds || [])
+      .map((cid) => getChildByIdEnriched(cid))
+      .filter(Boolean);
+    const sourceNotice = d.sourceNoticeId
+      ? (state.profileChangeNotices || []).find((n) => n && n.id === d.sourceNoticeId)
+      : null;
+    const lessons = Array.isArray(d.lessons) ? d.lessons : [];
+    const hasKey = Boolean((state.geminiApiKey || "").trim());
+    const ageNums = [];
+    for (let a = 3; a <= 18; a++) ageNums.push(a);
+    const catalog = curriculumPickerOpen ? getMasterLessonCatalog() : [];
+    const hasUnder3Target = selectedChildren.some((ch) => !ch.screenAllowed);
+
+    return `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <span class="tag tag-violet">${isNew ? "➕ Tạo Bộ Giáo Trình Mới" : "✏️ Chỉnh sửa Bộ Giáo Trình"}</span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.cancelCurriculumEditor()">← Quay lại</button>
+        </div>
+
+        <h2 style="margin-top:4px;">${isNew ? "Thiết Kế Bộ Giáo Trình" : escapeHtml(d.title || "Chỉnh sửa bộ giáo trình")}</h2>
+        <p class="muted" style="font-size:12px;">
+          Chủ động ghép bài từ Kho, soạn bài mới 5 bước hoặc nhờ AI gợi ý. Lưu xong sẽ áp dụng ngay cho bé${isCloudSyncReady() ? " và tự đồng bộ qua Firebase" : ""}.
+        </p>
+
+        ${
+          sourceNotice || selectedChildren.length
+            ? `<details class="repo-profile-details" style="margin-bottom:12px;" ${sourceNotice ? "open" : ""}>
+                <summary>📋 Hồ sơ tham chiếu ${selectedChildren.length ? `(${selectedChildren.map((c) => escapeHtml(c.name)).join(", ")})` : ""}</summary>
+                ${
+                  sourceNotice && Array.isArray(sourceNotice.changes) && sourceNotice.changes.length
+                    ? `<div class="repo-diff-box" style="margin-top:8px;">
+                        <div class="repo-diff-title">🔔 Thay đổi vừa ghi nhận (${escapeHtml(sourceNotice.dateLabel || "")}):</div>
+                        ${sourceNotice.changes
+                          .map(
+                            (ch) => `<div class="repo-diff-item"><strong>${escapeHtml(ch.label)}:</strong> <span class="repo-diff-old">${escapeHtml(ch.from)}</span> → <span class="repo-diff-new">${escapeHtml(ch.to)}</span></div>`
+                          )
+                          .join("")}
+                      </div>`
+                    : ""
+                }
+                ${
+                  selectedChildren.length
+                    ? selectedChildren
+                        .map(
+                          (ch) => `
+                            <div style="margin-top:8px;">
+                              <div style="font-weight:800; font-size:12.5px; color:var(--primary); margin-bottom:4px;">
+                                ${escapeHtml(ch.avatar || "🧒")} ${escapeHtml(ch.name)} (${escapeHtml(ch.ageInfo.displayAge)}) — PH: ${escapeHtml(getParentNameById(ch.ownerParentId))}
+                              </div>
+                              ${renderProfileSnapshotHtml(buildProfileSnapshot(ch))}
+                            </div>
+                          `
+                        )
+                        .join("")
+                    : sourceNotice && sourceNotice.profileSnapshot
+                    ? renderProfileSnapshotHtml(sourceNotice.profileSnapshot)
+                    : ""
+                }
+              </details>`
+            : ""
+        }
+
+        <label class="form-label">1. Tên bộ giáo trình *</label>
+        <input type="text" id="currEdTitle" value="${escapeHtml(d.title || "")}" placeholder="VD: Giáo trình Tháng 1 cho Bé Bông (6 tuổi)..." />
+
+        <label class="form-label">2. Mục tiêu / Ghi chú sư phạm</label>
+        <textarea id="currEdDesc" rows="2" placeholder="VD: Tăng tự tin phát biểu, quản lý cảm xúc, lồng ghép sở thích vẽ tranh...">${escapeHtml(d.description || "")}</textarea>
+
+        <label class="form-label">3. Đối tượng áp dụng</label>
+        <div class="curr-mode-grid">
+          <button type="button" class="curr-mode-btn ${d.applyScope !== "age_group" ? "active" : ""}" onclick="App.setCurriculumApplyScope('children')">
+            <strong>🎯 Gán riêng cho bé</strong>
+            <span>Chỉ áp dụng cho bé bạn chọn</span>
+          </button>
+          <button type="button" class="curr-mode-btn ${d.applyScope === "age_group" ? "active" : ""}" onclick="App.setCurriculumApplyScope('age_group')">
+            <strong>🌍 Theo khoảng tuổi</strong>
+            <span>Áp dụng cho mọi bé đúng tuổi</span>
+          </button>
+        </div>
+
+        ${
+          d.applyScope === "age_group"
+            ? `<div class="repo-form-row" style="margin-top:8px;">
+                <div>
+                  <label class="form-label" style="margin-top:0;">Từ độ tuổi</label>
+                  <select id="currEdMinAge">
+                    ${ageNums.map((a) => `<option value="${a}" ${Number(d.minAge) === a ? "selected" : ""}>${a} tuổi</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="margin-top:0;">Đến độ tuổi</label>
+                  <select id="currEdMaxAge">
+                    ${ageNums.map((a) => `<option value="${a}" ${Number(d.maxAge) === a ? "selected" : ""}>${a} tuổi</option>`).join("")}
+                  </select>
+                </div>
+              </div>`
+            : `<div class="curr-child-selector">
+                ${
+                  allChildren.length
+                    ? allChildren
+                        .map((ch) => {
+                          const sel = (d.targetChildIds || []).includes(ch.id);
+                          const pName = getParentNameById(ch.ownerParentId || (state.parents[0] && state.parents[0].id));
+                          return `
+                            <button type="button" class="curr-child-chip ${sel ? "selected" : ""}" onclick="App.toggleCurriculumTargetChild('${escapeHtml(ch.id)}')">
+                              <span>${escapeHtml(ch.avatar || "🧒")} <strong>${escapeHtml(ch.name)}</strong> (${escapeHtml(ch.ageInfo.displayAge)})</span>
+                              <span class="curr-child-parent">PH: ${escapeHtml(pName)}</span>
+                            </button>
+                          `;
+                        })
+                        .join("")
+                    : `<p class="muted" style="font-size:12px;">Chưa có bé nào trong hệ thống.</p>`
+                }
+              </div>
+              ${
+                hasUnder3Target
+                  ? `<div class="quiz-feedback try" style="margin-top:6px; font-size:12px;">ℹ️ Bé dưới 3 tuổi hiện ở chế độ Không màn hình theo chuẩn WHO/AAP; bộ giáo trình sẽ được lưu sẵn và tự kích hoạt khi bé đủ 3 tuổi.</div>`
+                  : ""
+              }`
+        }
+
+        <label class="form-label">4. Cách áp dụng vào Lộ trình của bé</label>
+        <div class="curr-mode-grid">
+          <button type="button" class="curr-mode-btn ${d.deliveryMode !== "replace" ? "active" : ""}" onclick="App.setCurriculumDeliveryMode('prepend')">
+            <strong>⭐ Ưu tiên học trước</strong>
+            <span>Học hết bộ này trước, rồi học tiếp kho chuẩn</span>
+          </button>
+          <button type="button" class="curr-mode-btn ${d.deliveryMode === "replace" ? "active" : ""}" onclick="App.setCurriculumDeliveryMode('replace')">
+            <strong>📘 Lộ trình chính riêng</strong>
+            <span>Chỉ học đúng các bài trong bộ giáo trình này</span>
+          </button>
+        </div>
+
+        <label class="repo-best-toggle" style="margin-top:10px; color:var(--text-main);">
+          <input type="checkbox" ${d.isActive !== false ? "checked" : ""} onchange="App.toggleCurriculumDraftActive()" />
+          <span>🟢 Kích hoạt áp dụng ngay sau khi lưu</span>
+        </label>
+
+        <div style="margin-top:14px; padding-top:12px; border-top:1.5px dashed var(--border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <label class="form-label" style="margin:0;">5. Danh sách bài học trong Bộ (${lessons.length} bài)</label>
+          </div>
+
+          <div class="curr-builder-tools">
+            <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateCurriculumLesson()">➕ Soạn bài mới</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.toggleCurriculumLessonPicker()">${curriculumPickerOpen ? "✕ Đóng Kho chọn" : "📚 Chọn bài từ Kho"}</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.autoSuggestCurriculumLessons()">⚡ Gợi ý nhanh 5 bài</button>
+          </div>
+
+          <div class="curr-ai-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+              <strong style="font-size:12.5px; color:#5b21b6;">🤖 AI hỗ trợ soạn nhanh bộ giáo trình</strong>
+              <span class="tag ${hasKey ? "tag-green" : "tag-amber"}" style="font-size:10px; padding:1px 7px;">${hasKey ? "Sẵn sàng" : "Chưa gắn Key"}</span>
+            </div>
+            ${
+              hasKey
+                ? `<div class="repo-form-row" style="margin-bottom:6px;">
+                    <select id="aiCurrCountSelect" onchange="App.setAiCurriculumCount(this.value)" style="margin-bottom:0; font-size:12.5px;">
+                      <option value="2" ${aiCurriculumCount === 2 ? "selected" : ""}>Soạn thêm 2 bài</option>
+                      <option value="3" ${aiCurriculumCount === 3 ? "selected" : ""}>Soạn thêm 3 bài</option>
+                      <option value="5" ${aiCurriculumCount === 5 ? "selected" : ""}>Soạn thêm 5 bài</option>
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" ${aiBusyCurriculum ? "disabled" : ""} onclick="App.generateCurriculumWithAI()">
+                      ${aiBusyCurriculum ? '<span class="spinner-inline"></span> Đang soạn...' : `✨ AI Soạn ${aiCurriculumCount} bài`}
+                    </button>
+                  </div>
+                  <input type="text" id="aiCurrFocusInput" value="${escapeHtml(aiCurriculumFocus)}" placeholder="Yêu cầu thêm cho AI (VD: ưu tiên giao tiếp, lồng ghép truyện trinh thám)..." style="margin-bottom:0; font-size:12.5px;" />`
+                : `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span class="muted" style="font-size:12px;">Gắn Gemini API Key để AI tự soạn nhanh nhiều bài chuẩn hóa theo hồ sơ bé (hoặc bạn có thể tự soạn / chọn từ Kho 100% offline).</span>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="App.goToAiSettings()">🔑 Cài AI</button>
+                  </div>`
+            }
+          </div>
+
+          ${
+            curriculumPickerOpen
+              ? `<div class="curr-picker-panel">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+                    <strong style="font-size:13px; color:var(--primary);">📚 Chọn bài từ Kho Dữ Liệu</strong>
+                    <span class="muted" id="currPickerSelectedCount" style="font-size:11.5px; font-weight:700;">Đã chọn: ${curriculumPickerSelectedIds.length}</span>
+                  </div>
+                  <input
+                    type="text"
+                    id="currPickerSearchInput"
+                    value="${escapeHtml(curriculumPickerSearch)}"
+                    placeholder="Tìm bài theo tên, #số, trụ cột..."
+                    oninput="App.onCurriculumPickerSearch(this.value)"
+                    style="margin-bottom:7px; font-size:12.5px;"
+                  />
+                  <div class="repo-age-chips" style="margin-bottom:7px;">
+                    <button type="button" class="repo-chip ${curriculumPickerAgeFilter === "MATCH" ? "active" : ""}" onclick="App.setCurriculumPickerAgeFilter('MATCH')">🎯 Phù hợp bé</button>
+                    <button type="button" class="repo-chip ${curriculumPickerAgeFilter === "ALL" ? "active" : ""}" onclick="App.setCurriculumPickerAgeFilter('ALL')">Tất cả</button>
+                    ${LESSON_REPO_AGE_GROUPS.map(
+                      (grp) => `<button type="button" class="repo-chip ${curriculumPickerAgeFilter === grp.id ? "active" : ""}" onclick="App.setCurriculumPickerAgeFilter('${grp.id}')">${grp.shortLabel}</button>`
+                    ).join("")}
+                  </div>
+                  <div class="curr-picker-list" id="currPickerListContainer">
+                    ${renderCurriculumLessonPickerHtml(catalog)}
+                  </div>
+                  <div style="display:flex; gap:6px; margin-top:8px;">
+                    <button type="button" class="btn btn-emerald btn-sm" style="flex:1;" id="currPickerConfirmBtn" onclick="App.addSelectedPickerLessonsToCurriculum()">
+                      ➕ Thêm ${curriculumPickerSelectedIds.length > 0 ? `${curriculumPickerSelectedIds.length} ` : ""}bài đã chọn vào Bộ
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="App.toggleCurriculumLessonPicker()">Đóng</button>
+                  </div>
+                </div>`
+              : ""
+          }
+
+          ${
+            lessons.length
+              ? `<div class="curr-lessons-list">
+                  ${lessons
+                    .map((l, idx) => {
+                      const qCount = Array.isArray(l.quiz) ? l.quiz.length : 0;
+                      const tCount = Array.isArray(l.theory) ? l.theory.length : 0;
+                      return `
+                        <div class="curr-lesson-item">
+                          <div class="curr-lesson-top">
+                            <span class="repo-seq-badge" style="min-width:46px; font-size:11px;">Bài ${idx + 1}</span>
+                            <div style="flex:1; min-width:0;">
+                              <div class="repo-lesson-title" style="margin-bottom:3px;">${escapeHtml(l.title || "(Chưa có tên bài)")}</div>
+                              <div class="repo-lesson-meta">
+                                <span class="tag tag-${escapeHtml(l.pillarColor || "blue")}" style="font-size:10px; padding:1px 6px;">${escapeHtml(l.pillar || "Kỹ năng mềm")}</span>
+                                <span class="repo-src-pill">📚 ${tCount} ý • 🎯 ${qCount} câu</span>
+                                ${l.isAiGenerated ? `<span class="repo-age-pill">✨ AI</span>` : l.sourceLessonId ? `<span class="repo-age-pill">Từ Kho</span>` : `<span class="repo-age-pill">Tự soạn</span>`}
+                              </div>
+                            </div>
+                          </div>
+                          <div class="curr-lesson-actions">
+                            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px; padding:2px 8px; font-size:11.5px;" ${idx === 0 ? "disabled" : ""} onclick="App.moveCurriculumLesson(${idx}, -1)" title="Đưa lên">↑</button>
+                            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px; padding:2px 8px; font-size:11.5px;" ${idx === lessons.length - 1 ? "disabled" : ""} onclick="App.moveCurriculumLesson(${idx}, 1)" title="Đưa xuống">↓</button>
+                            <button type="button" class="btn btn-primary btn-sm" style="min-height:28px; padding:2px 10px; font-size:11.5px; flex:1;" onclick="App.openCurriculumLessonEditor(${idx})">✏️ Sửa nội dung bài</button>
+                            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px; padding:2px 8px; font-size:11.5px; color:var(--rose); border-color:var(--rose);" onclick="App.removeCurriculumLesson(${idx})" title="Bỏ bài này">🗑️</button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+              : `<div class="theory-box" style="margin-top:8px;">
+                  Chưa có bài học nào trong bộ giáo trình này. Hãy bấm <strong>➕ Soạn bài mới</strong>, <strong>📚 Chọn bài từ Kho</strong> hoặc <strong>⚡ Gợi ý nhanh 5 bài</strong> ở phía trên nhé!
+                </div>`
+          }
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <button type="button" class="btn btn-emerald" style="flex:1;" onclick="App.saveCurriculumEditor()">💾 Lưu Bộ Giáo Trình</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.cancelCurriculumEditor()">Hủy</button>
+          ${
+            !isNew
+              ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--rose); border-color:var(--rose);" onclick="App.deleteCustomCurriculum('${escapeHtml(d.id)}')">🗑️ Xóa bộ giáo trình này</button>`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLessonRepositoryTab() {
+    const unreadNoticesCount = getUnreadProfileNoticesCount();
+
+    if (!lessonRepoUnlocked) {
+      return `
+        <div class="card repo-lock-card">
+          <div style="font-size:38px; line-height:1.1; margin-bottom:6px;">🔐</div>
+          <span class="tag tag-violet">Khu vực quản trị nội dung</span>
+          <h2 style="margin-top:6px;">Kho Dữ Liệu Bài Học &amp; Bộ Giáo Trình</h2>
+          <p class="muted" style="max-width:340px; margin:0 auto 12px;">
+            Khu vực này được bảo vệ bằng mật khẩu riêng để xem thông báo bé mới/thay đổi hồ sơ, chủ động tạo bộ giáo trình mới và chỉnh sửa toàn bộ kho bài học.
+          </p>
+          ${
+            unreadNoticesCount > 0
+              ? `<div class="repo-lock-notice-pill">🔔 Có <strong>${unreadNoticesCount} thông báo hồ sơ bé mới</strong> đang chờ bạn xem</div>`
+              : ""
+          }
+          <div style="max-width:300px; margin:0 auto; text-align:left;">
+            <label class="form-label" style="margin-top:0;">Nhập mật khẩu truy cập</label>
+            <input
+              type="password"
+              id="lessonRepoPasswordInput"
+              placeholder="Nhập mật khẩu quản trị..."
+              autocomplete="off"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); App.unlockLessonRepo(); }"
+              style="margin-bottom:8px;"
+            />
+            ${
+              lessonRepoPasswordError
+                ? `<div class="quiz-feedback try" style="margin-top:0; margin-bottom:10px; font-size:12.5px;">❌ ${escapeHtml(lessonRepoPasswordError)}</div>`
+                : ""
+            }
+            <button type="button" class="btn btn-primary" onclick="App.unlockLessonRepo()">🔓 Mở khóa Kho Bài Học</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (editingRepoLessonId && draftRepoLesson) {
+      return renderLessonRepoEditor();
+    }
+
+    if (editingCurriculumId && draftCurriculum) {
+      return renderCurriculumEditor();
+    }
+
+    const catalog = getMasterLessonCatalog();
+    const curriculumsCount = (state.customCurriculums || []).length;
+
+    const topNavHtml = `
+      <div class="repo-admin-bar">
+        <div class="repo-admin-tabs">
+          <button type="button" class="repo-admin-tab ${lessonRepoSubTab === "notices" ? "active" : ""}" onclick="App.setRepoSubTab('notices')">
+            <span>🔔 Thông báo bé</span>
+            ${unreadNoticesCount > 0 ? `<span class="repo-admin-badge">${unreadNoticesCount}</span>` : ""}
+          </button>
+          <button type="button" class="repo-admin-tab ${lessonRepoSubTab === "curriculums" ? "active" : ""}" onclick="App.setRepoSubTab('curriculums')">
+            <span>📘 Giáo trình${curriculumsCount > 0 ? ` (${curriculumsCount})` : ""}</span>
+          </button>
+          <button type="button" class="repo-admin-tab ${lessonRepoSubTab === "lessons" ? "active" : ""}" onclick="App.setRepoSubTab('lessons')">
+            <span>📚 Kho bài (${catalog.length})</span>
+          </button>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" style="min-height:30px; padding:4px 9px; font-size:11.5px;" onclick="App.lockLessonRepo()">🔒 Khóa</button>
+      </div>
+      ${
+        lessonRepoSubTab !== "notices" && unreadNoticesCount > 0
+          ? `<div class="repo-unread-banner" role="button" tabindex="0" onclick="App.setRepoSubTab('notices')">
+              <span>🔔 Có <strong>${unreadNoticesCount} thông báo mới</strong> (bé mới / thay đổi thông tin) cần xem</span>
+              <span class="repo-unread-banner-cta">Xem &amp; tạo giáo trình →</span>
+            </div>`
+          : ""
+      }
+    `;
+
+    if (lessonRepoSubTab === "notices") {
+      return topNavHtml + renderRepoNoticesView();
+    }
+
+    if (lessonRepoSubTab === "curriculums") {
+      return topNavHtml + renderRepoCurriculumsView();
+    }
+
+    const filtered = filterMasterCatalog(catalog, lessonRepoSearch, lessonRepoAgeFilter);
+    const editedCount = catalog.filter((it) => it.isEdited || !it.isBuiltIn).length;
+
+    return `
+      ${topNavHtml}
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <div>
+            <span class="tag tag-violet">📚 Kho Dữ Liệu Bài Học</span>
+            <h2 style="margin:6px 0 2px;">Toàn bộ bài học theo lứa tuổi</h2>
+            <p class="muted" style="margin-bottom:0; font-size:12.5px;">
+              Tổng cộng <strong>${catalog.length} bài</strong> (đánh số <strong>#01 – #${String(catalog.length).padStart(2, "0")}</strong>)${editedCount > 0 ? ` • ✏️ ${editedCount} bài tùy chỉnh` : ""}
+            </p>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-emerald btn-sm" onclick="App.startCreateRepoLesson()">➕ Thêm bài</button>
+          </div>
+        </div>
+
+        <div class="repo-search-wrap">
+          <span class="repo-search-icon">🔍</span>
+          <input
+            type="text"
+            id="lessonRepoSearchInput"
+            value="${escapeHtml(lessonRepoSearch)}"
+            placeholder="Tìm theo tên bài, số thứ tự (#05), trụ cột..."
+            oninput="App.onLessonRepoSearch(this.value)"
+            style="margin-bottom:0; padding-left:34px; padding-right:34px;"
+          />
+          <button
+            type="button"
+            id="lessonRepoSearchClearBtn"
+            class="repo-search-clear ${lessonRepoSearch ? "" : "hidden"}"
+            onclick="App.clearLessonRepoSearch()"
+            aria-label="Xóa tìm kiếm"
+          >✕</button>
+        </div>
+
+        <div class="repo-age-chips">
+          <button type="button" class="repo-chip ${lessonRepoAgeFilter === "ALL" ? "active" : ""}" onclick="App.setLessonRepoAgeFilter('ALL')">Tất cả (${catalog.length})</button>
+          ${LESSON_REPO_AGE_GROUPS.map((grp) => {
+            const cnt = catalog.filter((it) => it.minAge <= grp.max && it.maxAge >= grp.min).length;
+            return `<button type="button" class="repo-chip ${lessonRepoAgeFilter === grp.id ? "active" : ""}" onclick="App.setLessonRepoAgeFilter('${grp.id}')">${grp.shortLabel} (${cnt})</button>`;
+          }).join("")}
+          ${
+            editedCount > 0
+              ? `<button type="button" class="repo-chip ${lessonRepoAgeFilter === "EDITED" ? "active" : ""}" onclick="App.setLessonRepoAgeFilter('EDITED')">✏️ Đã sửa (${editedCount})</button>`
+              : ""
+          }
+        </div>
+
+        <div class="repo-count-bar">
+          <span id="lessonRepoCountBadge">Hiển thị <strong>${filtered.length}</strong> / ${catalog.length} bài học</span>
+          <span class="muted" style="font-size:11.5px;">Xếp tăng dần theo độ tuổi</span>
+        </div>
+
+        <div id="lessonRepoListContainer">
+          ${renderLessonRepoListHtml(catalog)}
+        </div>
+      </div>
+    `;
+  }
+
   function renderParentSettings() {
     const parent = getActiveParent();
     const sub = parentSubTabs.settings || "parent";
+    const unreadRepoNotices = getUnreadProfileNoticesCount();
     const subBar = renderSubTabs("settings", [
       { id: "parent", label: "👤 Phụ Huynh" },
       { id: "sync", label: "☁️ Đồng bộ" },
       { id: "ai", label: "🤖 Kết nối AI" },
+      {
+        id: "library",
+        label:
+          unreadRepoNotices > 0
+            ? `📚 Kho bài học <span class="repo-tab-dot" title="Có ${unreadRepoNotices} thông báo hồ sơ bé mới"></span>`
+            : "📚 Kho bài học"
+      },
       { id: "durations", label: "⏱️ Thời lượng" }
     ]);
+
+    if (sub === "library") {
+      return `
+        ${renderParentMiniBar()}
+        ${subBar}
+        ${renderLessonRepositoryTab()}
+      `;
+    }
 
     if (sub === "sync") {
       const cfg = state.cloudSync || defaultCloudSyncConfig();
@@ -1662,59 +3490,137 @@
       const rebList = Object.entries(pState.quizRebuttals || {})
         .map(([key, val]) => ({ key, ...val }))
         .filter((r) => r && r.childDecision === "disagree")
-        .sort((a, b) => (a.parentDecision === "pending" ? -1 : 1));
+        .sort((a, b) => {
+          const aPending = a.parentDecision === "pending" ? 0 : 1;
+          const bPending = b.parentDecision === "pending" ? 0 : 1;
+          if (aPending !== bPending) return aPending - bPending;
+          return Number(b.parentRepliedAt || 0) - Number(a.parentRepliedAt || 0);
+        });
+
+      const pendingCount = rebList.filter((r) => r.parentDecision === "pending").length;
+      const resolvedCount = rebList.length - pendingCount;
 
       return `
         ${renderChildContextBar(profile)}
         ${subBar}
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="tag tag-amber">⚖️ Góc nhìn riêng của ${escapeHtml(profile.name)}</span>
-            <span class="tag tag-green">⭐ Đã thưởng: ${pState.rebuttalStars || 0} sao</span>
+        <div class="card parent-reb-header-card">
+          <div class="parent-reb-summary-top">
+            <div>
+              <h2 class="parent-reb-heading">Phản biện của ${escapeHtml(profile.name)}</h2>
+              <p class="parent-reb-subtext">Xem lại lập luận con đã gửi và nhắn phản hồi. Khi bạn bấm gửi, bé sẽ nhận thông báo ngay lúc đăng nhập.</p>
+            </div>
           </div>
-          <h2 style="margin-top:8px;">Trao đổi góc nhìn cùng Bố/Mẹ</h2>
-          <p class="muted">Mọi lựa chọn đều là ý kiến và xu hướng cá nhân. Nếu sau khi trao đổi bạn thấy lập luận của con sâu sắc, bấm <strong>⭐ Ghi nhận góc nhìn của con</strong> để thưởng thêm điểm &amp; sao.</p>
-          ${
-            rebList.length
-              ? rebList
-                  .map((r) => {
-                    const statusBadge =
-                      r.parentDecision === "approved"
-                        ? `<span class="tag tag-green">✅ Ghi nhận góc nhìn • Thưởng sao</span>`
-                        : r.parentDecision === "rejected"
-                        ? `<span class="tag tag-blue">📘 Nghiêng về ý hay gợi ý</span>`
-                        : `<span class="tag tag-rose">⏳ Chờ Bố/Mẹ trao đổi</span>`;
-                    return `
-                      <div class="quiz-q" style="${r.parentDecision === "pending" ? "border-color:var(--amber); background:#fffdf5;" : ""}">
-                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-                          <div class="quiz-q-title" style="margin:0;">${escapeHtml(r.dayLabel)}: ${escapeHtml(r.lessonTitle)}</div>
-                          ${statusBadge}
+          <div class="parent-reb-stats">
+            <div class="parent-reb-stat ${pendingCount > 0 ? "is-pending" : ""}">
+              <span class="parent-reb-stat-num">${pendingCount}</span>
+              <span class="parent-reb-stat-lbl">Chờ phản hồi</span>
+            </div>
+            <div class="parent-reb-stat">
+              <span class="parent-reb-stat-num">${resolvedCount}</span>
+              <span class="parent-reb-stat-lbl">Đã trao đổi</span>
+            </div>
+            <div class="parent-reb-stat is-star">
+              <span class="parent-reb-stat-num">${pState.rebuttalStars || 0}</span>
+              <span class="parent-reb-stat-lbl">Sao đã thưởng</span>
+            </div>
+          </div>
+        </div>
+
+        ${
+          rebList.length
+            ? rebList
+                .map((r) => {
+                  const isPending = r.parentDecision === "pending";
+                  const isApproved = r.parentDecision === "approved";
+                  const isRejected = r.parentDecision === "rejected";
+                  const statusClass = isPending ? "status-pending" : isApproved ? "status-approved" : "status-guided";
+                  const statusText = isPending
+                    ? "Chờ trao đổi"
+                    : isApproved
+                    ? `Đã ghi nhận (+${r.points || 15}đ)`
+                    : "Nghiêng ý gợi ý";
+
+                  return `
+                    <div class="parent-reb-card ${statusClass}">
+                      <div class="parent-reb-card-head">
+                        <div class="parent-reb-card-title-wrap">
+                          <div class="parent-reb-card-kicker">${escapeHtml(r.dayLabel || "Bài học")}${r.createdAt ? ` · ${escapeHtml(r.createdAt)}` : ""}</div>
+                          <div class="parent-reb-card-title">${escapeHtml(r.lessonTitle || "")}</div>
                         </div>
-                        <p style="font-size:13px; margin-bottom:6px;"><strong>Tình huống:</strong> ${escapeHtml(r.questionText)}</p>
-                        <p class="muted" style="font-size:12px; margin-bottom:4px;">• <strong>Xu hướng bé chọn:</strong> ${escapeHtml(r.chosenText)}</p>
-                        <p class="muted" style="font-size:12px; margin-bottom:6px;">• <strong>✨ Ý hay gợi ý:</strong> ${escapeHtml(r.bestText)}</p>
-                        <div class="theory-box" style="margin:6px 0; border-left-color:var(--primary);">
-                          <strong>🗣️ Lý lẽ &amp; góc nhìn của con:</strong><br/>"${escapeHtml(r.text)}"
+                        <span class="parent-reb-status ${statusClass}">${escapeHtml(statusText)}</span>
+                      </div>
+
+                      <div class="parent-reb-section">
+                        <div class="parent-reb-label">Tình huống</div>
+                        <div class="parent-reb-text">${escapeHtml(r.questionText || "")}</div>
+                      </div>
+
+                      <div class="parent-reb-compare">
+                        <div class="parent-reb-compare-col">
+                          <div class="parent-reb-label">Lựa chọn của con</div>
+                          <div class="parent-reb-text">${escapeHtml(r.chosenText || "")}</div>
                         </div>
-                        <div class="rebuttal-ai-reply" style="margin-bottom:8px;">
-                          <strong>🤖 Trao đổi của AI:</strong><br/>${escapeHtml(r.aiExplanation)}
-                        </div>
-                        <input type="text" id="parentRebNote_${r.key}" value="${escapeHtml(r.parentNote || "")}" placeholder="Lời nhắn ngắn của Bố/Mẹ cho con (tùy chọn)..." style="font-size:13px; margin-bottom:8px;" />
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                          <button class="btn ${r.parentDecision === "approved" ? "btn-emerald" : "btn-primary"} btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'approved')">
-                            ⭐ Ghi nhận góc nhìn con (+${r.points || 15}đ &amp; Sao)
-                          </button>
-                          <button class="btn btn-outline btn-sm" onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'rejected')">
-                            📘 Nghiêng về ý hay gợi ý
-                          </button>
+                        <div class="parent-reb-compare-col is-suggested">
+                          <div class="parent-reb-label">Ý hay gợi ý</div>
+                          <div class="parent-reb-text">${escapeHtml(r.bestText || "")}</div>
                         </div>
                       </div>
-                    `;
-                  })
-                  .join("")
-              : `<div class="theory-box">Chưa có góc nhìn riêng nào của ${escapeHtml(profile.name)} đang chờ Bố/Mẹ trao đổi thêm.</div>`
-          }
-        </div>
+
+                      <div class="parent-reb-quote">
+                        <div class="parent-reb-label">Lý lẽ của con</div>
+                        <div class="parent-reb-quote-text">“${escapeHtml(r.text || "")}”</div>
+                      </div>
+
+                      ${
+                        r.aiExplanation
+                          ? `<div class="parent-reb-ai">
+                               <div class="parent-reb-label">Phản hồi của AI${r.isAi ? "" : " (Offline)"}</div>
+                               <div class="parent-reb-ai-text">${escapeHtml(r.aiExplanation)}</div>
+                             </div>`
+                          : ""
+                      }
+
+                      <div class="parent-reb-reply-area">
+                        <label class="parent-reb-label" for="parentRebNote_${r.key}">Lời nhắn của Bố/Mẹ gửi con</label>
+                        <textarea
+                          id="parentRebNote_${r.key}"
+                          class="parent-reb-textarea"
+                          rows="2"
+                          placeholder="Viết lời khen hoặc giải thích ngắn gửi cho con..."
+                        >${escapeHtml(r.parentNote || "")}</textarea>
+
+                        <div class="parent-reb-actions">
+                          <button
+                            type="button"
+                            class="parent-reb-btn ${isApproved ? "is-emerald" : "is-primary"}"
+                            onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'approved')"
+                          >
+                            ${isApproved ? "Đã ghi nhận" : "Ghi nhận góc nhìn con"} (+${r.points || 15}đ)
+                          </button>
+                          <button
+                            type="button"
+                            class="parent-reb-btn ${isRejected ? "is-selected-outline" : "is-outline"}"
+                            onclick="App.resolveQuizRebuttal('${r.lessonId}', ${r.qIdx}, 'rejected')"
+                          >
+                            ${isRejected ? "Đã chọn: Ý gợi ý" : "Nghiêng về ý gợi ý"}
+                          </button>
+                        </div>
+
+                        ${
+                          !isPending
+                            ? `<div class="parent-reb-delivery">
+                                 <span>${r.parentRepliedAtLabel ? `Đã gửi lúc ${escapeHtml(r.parentRepliedAtLabel)}` : "Đã gửi phản hồi cho con"}</span>
+                                 <span class="parent-reb-seen ${r.childSeenReply ? "is-read" : ""}">${r.childSeenReply ? "Con đã đọc" : "Chờ con đọc"}</span>
+                               </div>`
+                            : ""
+                        }
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")
+            : `<div class="card"><div class="parent-reb-empty">Hiện chưa có phản biện nào của ${escapeHtml(profile.name)} đang chờ trao đổi.</div></div>`
+        }
       `;
     }
 
@@ -2372,16 +4278,22 @@
       const loggedProfile = getChildByIdEnriched(loggedInChildId);
       if (!loggedProfile) {
         loggedInChildId = null;
+        childReplyModalMode = null;
+        renderChildReplyModal();
         main.innerHTML = renderChildChooserScreen();
         return;
       }
-      if (state.childTab === "today") main.innerHTML = renderChildToday();
-      else if (state.childTab === "roadmap") main.innerHTML = renderChildRoadmap();
-      else main.innerHTML = renderChildRewards();
+      const replyNoticeHtml = renderChildReplyNoticeBanner(loggedProfile, getPState(loggedProfile.id));
+      if (state.childTab === "today") main.innerHTML = replyNoticeHtml + renderChildToday();
+      else if (state.childTab === "roadmap") main.innerHTML = replyNoticeHtml + renderChildRoadmap();
+      else main.innerHTML = replyNoticeHtml + renderChildRewards();
+      renderChildReplyModal();
       return;
     }
 
     // Mode: Parent
+    childReplyModalMode = null;
+    renderChildReplyModal();
     if (!parentUnlocked) {
       main.innerHTML = renderParentAuthScreen();
       return;
@@ -2422,6 +4334,15 @@
         pinError = false;
         editingProfileId = null;
         draftProfile = null;
+        lessonRepoUnlocked = false;
+        lessonRepoPasswordError = "";
+        editingRepoLessonId = null;
+        draftRepoLesson = null;
+        draftRepoLessonMeta = null;
+        editingCurriculumId = null;
+        draftCurriculum = null;
+        curriculumPickerOpen = false;
+        curriculumPickerSelectedIds = [];
         loggedInChildId = null;
         pendingLoginChildId = null;
         unlockedChildIds = {};
@@ -2453,6 +4374,15 @@
       pinError = false;
       editingProfileId = null;
       draftProfile = null;
+      lessonRepoUnlocked = false;
+      lessonRepoPasswordError = "";
+      editingRepoLessonId = null;
+      draftRepoLesson = null;
+      draftRepoLessonMeta = null;
+      editingCurriculumId = null;
+      draftCurriculum = null;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
       showToast("🔒 Đã khóa Góc Phụ Huynh!");
       render();
     },
@@ -2528,8 +4458,26 @@
     setParentSubTab(groupKey, subTab) {
       parentSubTabs[groupKey] = subTab;
       editingOpenQLessonId = null;
+      if (groupKey === "settings" && subTab !== "library") {
+        editingRepoLessonId = null;
+        draftRepoLesson = null;
+        draftRepoLessonMeta = null;
+        editingCurriculumId = null;
+        draftCurriculum = null;
+        curriculumPickerOpen = false;
+        curriculumPickerSelectedIds = [];
+      }
+      if (groupKey === "settings" && subTab === "library") {
+        lessonRepoPasswordError = "";
+      }
       render();
       window.scrollTo({ top: 0 });
+      if (groupKey === "settings" && subTab === "library" && !lessonRepoUnlocked) {
+        setTimeout(() => {
+          const inp = document.getElementById("lessonRepoPasswordInput");
+          if (inp) inp.focus();
+        }, 60);
+      }
     },
     goToAiSettings() {
       selectedParentChildId = null;
@@ -2877,7 +4825,13 @@
         pendingLoginChildId = null;
         loggedInChildId = raw.id;
         unlockedChildIds[raw.id] = true;
-        showToast(`👋 Chào ${raw.name}! Chúc con học vui!`);
+        childReplyModalMode = null;
+        const unreadCnt = getUnreadParentReplies(getPState(raw.id)).length;
+        showToast(
+          unreadCnt > 0
+            ? `💌 Chào ${raw.name}! Bố/Mẹ có ${unreadCnt} lời nhắn mới cho con — bấm vào thông báo để đọc nhé!`
+            : `👋 Chào ${raw.name}! Chúc con học vui!`
+        );
         if (isCloudSyncReady()) {
           performCloudSync({ pushAfterMerge: false, silent: true });
         }
@@ -2899,6 +4853,8 @@
       unlockedChildIds = {};
       childPinBuffer = "";
       childPinError = false;
+      childReplyModalMode = null;
+      renderChildReplyModal();
       showToast("🔒 Đã đăng xuất tài khoản bé! Chọn tên bé để đăng nhập.");
       render();
       window.scrollTo({ top: 0 });
@@ -2918,8 +4874,14 @@
           state.childTab = "today";
           childPinBuffer = "";
           childPinError = false;
+          childReplyModalMode = null;
           saveState();
-          showToast(`🔓 Chào ${profile.name}! Chúc con học vui!`);
+          const unreadCnt = getUnreadParentReplies(getPState(profile.id)).length;
+          showToast(
+            unreadCnt > 0
+              ? `💌 Chào ${profile.name}! Bố/Mẹ có ${unreadCnt} lời nhắn mới — bấm vào thông báo để đọc ngay nhé!`
+              : `🔓 Chào ${profile.name}! Chúc con học vui!`
+          );
           if (isCloudSyncReady()) {
             performCloudSync({ pushAfterMerge: false, silent: true });
           }
@@ -3030,17 +4992,27 @@
       draftProfile.ownerParentId = draftProfile.ownerParentId || getActiveParent().id;
 
       const commitSave = () => {
+        const nowTs = Date.now();
         if (editingProfileId === "NEW") {
-          state.profiles.push({ ...draftProfile });
-          state.byProfile[draftProfile.id] = defaultProfileState(AppData.rewards);
-          selectedParentChildId = draftProfile.id;
+          const newProf = { ...draftProfile, createdAt: nowTs, updatedAt: nowTs };
+          state.profiles.push(newProf);
+          state.byProfile[newProf.id] = defaultProfileState(AppData.rewards);
+          recordProfileChangeNotice("new_child", newProf, null);
+          selectedParentChildId = newProf.id;
           parentChildTab = "progress";
           showToast(`🎉 Đã tạo hồ sơ cho ${name} và mở không gian quản lý!`);
         } else {
           const idx = state.profiles.findIndex((p) => p.id === editingProfileId);
-          if (idx >= 0) state.profiles[idx] = { ...draftProfile };
-          const pState = getPState(draftProfile.id);
-          const updatedLessons = getAvailableLessons(Advisor.enrichProfile(draftProfile), pState);
+          const prevProf = idx >= 0 ? JSON.parse(JSON.stringify(state.profiles[idx])) : null;
+          const updatedProf = {
+            ...(prevProf || {}),
+            ...draftProfile,
+            updatedAt: nowTs
+          };
+          if (idx >= 0) state.profiles[idx] = updatedProf;
+          recordProfileChangeNotice("profile_updated", updatedProf, prevProf);
+          const pState = getPState(updatedProf.id);
+          const updatedLessons = getAvailableLessons(Advisor.enrichProfile(updatedProf), pState);
           if (updatedLessons.length && !updatedLessons.some((l) => l.id === pState.currentLessonId)) {
             pState.currentLessonId = updatedLessons[0].id;
             pState.currentStep = 0;
@@ -3088,7 +5060,11 @@
         onConfirm: () => {
           state.profiles = state.profiles.filter((p) => p.id !== id);
           delete state.byProfile[id];
-          state.deletedIds = state.deletedIds || { parents: [], profiles: [] };
+          if (state.adminProfileSnapshots && state.adminProfileSnapshots[id]) {
+            delete state.adminProfileSnapshots[id];
+          }
+          state.deletedIds = state.deletedIds || { parents: [], profiles: [], lessons: [], curriculums: [], notices: [] };
+          state.deletedIds.profiles = Array.isArray(state.deletedIds.profiles) ? state.deletedIds.profiles : [];
           if (!state.deletedIds.profiles.includes(id)) state.deletedIds.profiles.push(id);
           if (selectedParentChildId === id) selectedParentChildId = null;
           if (loggedInChildId === id) loggedInChildId = null;
@@ -3271,6 +5247,11 @@
       pState.lessonEarned = pState.lessonEarned || {};
       const earned = pState.lessonEarned[lessonId] || { curiosity: 0, empathy: 0, kindness: 0, attempts: 0, bestCount: 0, rebuttalStars: 0 };
 
+      reb.parentRepliedAt = Date.now();
+      reb.parentRepliedAtLabel = formatSyncClock();
+      reb.parentName = getActiveParent().name;
+      reb.childSeenReply = false;
+
       if (decision === "approved") {
         if (!reb.bonusAwarded) {
           pState.scores[cat] = (pState.scores[cat] || 0) + pts;
@@ -3281,7 +5262,7 @@
         }
         reb.parentDecision = "approved";
         pState.lessonEarned[lessonId] = earned;
-        showToast(`⭐ Đã đồng ý với ${profile.name}! Cộng +${pts} điểm & 1 Sao thưởng phản biện!`);
+        showToast(`⭐ Đã gửi phản hồi & thưởng +${pts}đ cho ${profile.name}!`);
       } else {
         if (reb.bonusAwarded) {
           pState.scores[cat] = Math.max(0, (pState.scores[cat] || 0) - pts);
@@ -3292,11 +5273,53 @@
         }
         reb.parentDecision = "rejected";
         pState.lessonEarned[lessonId] = earned;
-        showToast("📘 Đã ghi nhận trao đổi cùng con (nghiêng về ý hay gợi ý).");
+        showToast(`📘 Đã gửi phản hồi cho ${profile.name}!`);
       }
 
-      saveState({ syncCloud: true });
+      saveState({ syncCloud: true, childId: profile.id });
       render();
+    },
+    openChildReplyModal(mode) {
+      childReplyModalMode = mode || "unread";
+      renderChildReplyModal();
+    },
+    closeChildReplyModal() {
+      childReplyModalMode = null;
+      renderChildReplyModal();
+    },
+    markAllParentRepliesRead() {
+      const profile = getChildByIdEnriched(loggedInChildId);
+      if (!profile) {
+        childReplyModalMode = null;
+        renderChildReplyModal();
+        return;
+      }
+      const pState = getPState(profile.id);
+      const unread = getUnreadParentReplies(pState);
+      unread.forEach((r) => {
+        if (pState.quizRebuttals && pState.quizRebuttals[r.key]) {
+          pState.quizRebuttals[r.key].childSeenReply = true;
+        }
+      });
+      childReplyModalMode = null;
+      saveState({ syncCloud: true, childId: profile.id });
+      showToast("💛 Đã đánh dấu con đã đọc lời nhắn của Bố/Mẹ!");
+      render();
+    },
+    openLessonFromReply(lessonId, ansKey) {
+      const profile = getChildByIdEnriched(loggedInChildId);
+      if (!profile) return;
+      const pState = getPState(profile.id);
+      if (ansKey && pState.quizRebuttals && pState.quizRebuttals[ansKey]) {
+        pState.quizRebuttals[ansKey].childSeenReply = true;
+      }
+      childReplyModalMode = null;
+      pState.currentLessonId = lessonId;
+      pState.currentStep = 3;
+      state.childTab = "today";
+      saveState({ syncCloud: true, childId: profile.id });
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     },
     saveOpenAnswer(lessonId) {
       const val = document.getElementById("openAnswerInput").value.trim();
@@ -3870,6 +5893,1061 @@
       showToast("🔄 Đã xóa câu hỏi tùy chỉnh / khôi phục mặc định!");
       render();
     },
+
+    // ==================== KHO DỮ LIỆU BÀI HỌC (BẢO VỆ MẬT KHẨU RIÊNG) ====================
+    unlockLessonRepo() {
+      const el = document.getElementById("lessonRepoPasswordInput");
+      const val = (el ? el.value : "").trim();
+      if (val === LESSON_REPO_PASSWORD) {
+        lessonRepoUnlocked = true;
+        lessonRepoPasswordError = "";
+        const unreadCnt = getUnreadProfileNoticesCount();
+        lessonRepoSubTab = unreadCnt > 0 ? "notices" : "lessons";
+        if (unreadCnt > 0) repoNoticeFilter = "unread";
+        showToast(
+          unreadCnt > 0
+            ? `🔓 Đã mở khóa! Có ${unreadCnt} thông báo hồ sơ bé mới.`
+            : "🔓 Đã mở khóa Kho Dữ Liệu Bài Học!"
+        );
+        render();
+      } else {
+        lessonRepoPasswordError = "Mật khẩu chưa chính xác. Vui lòng thử lại!";
+        render();
+        setTimeout(() => {
+          const inp = document.getElementById("lessonRepoPasswordInput");
+          if (inp) inp.focus();
+        }, 50);
+      }
+    },
+    lockLessonRepo() {
+      lessonRepoUnlocked = false;
+      lessonRepoPasswordError = "";
+      editingRepoLessonId = null;
+      draftRepoLesson = null;
+      draftRepoLessonMeta = null;
+      editingCurriculumId = null;
+      draftCurriculum = null;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
+      showToast("🔒 Đã khóa Kho Dữ Liệu Bài Học!");
+      render();
+    },
+    setRepoSubTab(tab) {
+      if (!lessonRepoUnlocked) return;
+      lessonRepoSubTab = tab || "lessons";
+      editingRepoLessonId = null;
+      draftRepoLesson = null;
+      draftRepoLessonMeta = null;
+      editingCurriculumId = null;
+      draftCurriculum = null;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    setRepoNoticeFilter(filter) {
+      if (!lessonRepoUnlocked) return;
+      repoNoticeFilter = filter || "unread";
+      render();
+    },
+    markProfileNoticeHandled(noticeId, handled) {
+      if (!lessonRepoUnlocked) return;
+      const nt = (state.profileChangeNotices || []).find((n) => n && n.id === noticeId);
+      if (!nt) return;
+      const now = Date.now();
+      nt.status = handled ? "handled" : "unread";
+      nt.handledAction = handled ? (nt.curriculumId ? "curriculum_created" : "marked_read") : "";
+      nt.handledAt = handled ? now : 0;
+      nt.updatedAt = now;
+      saveState({ syncCloud: true });
+      showToast(handled ? "✅ Đã đánh dấu đã xem thông báo!" : "🔄 Đã mở lại thông báo!");
+      render();
+    },
+    markAllProfileNoticesRead() {
+      if (!lessonRepoUnlocked) return;
+      const now = Date.now();
+      let count = 0;
+      (state.profileChangeNotices || []).forEach((n) => {
+        if (n && n.status !== "handled") {
+          n.status = "handled";
+          n.handledAction = n.curriculumId ? "curriculum_created" : "marked_read";
+          n.handledAt = now;
+          n.updatedAt = now;
+          count += 1;
+        }
+      });
+      if (!count) return;
+      saveState({ syncCloud: true });
+      showToast(`✅ Đã đánh dấu đã xem ${count} thông báo!`);
+      render();
+    },
+    deleteProfileNotice(noticeId) {
+      if (!lessonRepoUnlocked) return;
+      state.profileChangeNotices = (state.profileChangeNotices || []).filter((n) => n && n.id !== noticeId);
+      state.deletedIds = state.deletedIds || { parents: [], profiles: [], lessons: [], curriculums: [], notices: [] };
+      state.deletedIds.notices = Array.from(new Set([...(state.deletedIds.notices || []), noticeId]));
+      saveState({ syncCloud: true });
+      showToast("🗑️ Đã xóa thông báo!");
+      render();
+    },
+    startCurriculumFromNotice(noticeId) {
+      if (!lessonRepoUnlocked) return;
+      const nt = (state.profileChangeNotices || []).find((n) => n && n.id === noticeId);
+      if (!nt) return showToast("Không tìm thấy thông báo này!");
+      this.startCreateCurriculum({
+        childId: nt.childId,
+        sourceNoticeId: nt.id
+      });
+    },
+    startCurriculumForChild(childId) {
+      if (!lessonRepoUnlocked) return;
+      this.startCreateCurriculum({ childId });
+    },
+    startCreateCurriculum(opts) {
+      if (!lessonRepoUnlocked) return;
+      const childId = opts && opts.childId ? opts.childId : null;
+      const sourceNoticeId = opts && opts.sourceNoticeId ? opts.sourceNoticeId : null;
+      const targetChild = childId ? getChildByIdEnriched(childId) : null;
+      const sourceNotice = sourceNoticeId
+        ? (state.profileChangeNotices || []).find((n) => n && n.id === sourceNoticeId)
+        : null;
+
+      let defaultTitle = "";
+      let defaultDesc = "";
+      let minAge = 6;
+      let maxAge = 12;
+
+      if (targetChild) {
+        const ageNum = Math.max(3, Math.min(18, Math.round(targetChild.age || 8)));
+        minAge = Math.max(3, ageNum - 1);
+        maxAge = Math.min(18, ageNum + 1);
+        defaultTitle = `Bộ giáo trình riêng cho ${targetChild.name} (${targetChild.ageInfo.displayAge})`;
+        const descParts = [];
+        if (sourceNotice && sourceNotice.type === "profile_updated" && Array.isArray(sourceNotice.changes) && sourceNotice.changes.length) {
+          descParts.push(
+            `Cập nhật theo thay đổi mới: ${sourceNotice.changes.map((c) => c.label).slice(0, 3).join(", ")}.`
+          );
+        }
+        if (targetChild.recentChallenge) {
+          descParts.push(`Trọng tâm thách thức: ${targetChild.recentChallenge}.`);
+        }
+        if (targetChild.interestLabels && targetChild.interestLabels.length) {
+          descParts.push(`Lồng ghép sở thích: ${targetChild.interestLabels.slice(0, 3).join(", ")}.`);
+        }
+        defaultDesc = descParts.join(" ");
+      }
+
+      editingCurriculumId = "NEW";
+      draftCurriculum = {
+        id: "curr_" + Date.now(),
+        title: defaultTitle,
+        description: defaultDesc,
+        applyScope: targetChild ? "children" : "children",
+        targetChildIds: targetChild ? [targetChild.id] : [],
+        minAge,
+        maxAge,
+        deliveryMode: "prepend",
+        isActive: true,
+        sourceNoticeId: sourceNoticeId || null,
+        lessons: []
+      };
+      curriculumPickerOpen = false;
+      curriculumPickerSearch = "";
+      curriculumPickerAgeFilter = "MATCH";
+      curriculumPickerSelectedIds = [];
+      aiCurriculumFocus = "";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    openCurriculumEditor(currId) {
+      if (!lessonRepoUnlocked) return;
+      const found = (state.customCurriculums || []).find((c) => c && c.id === currId);
+      if (!found) return showToast("Không tìm thấy bộ giáo trình này!");
+      editingCurriculumId = found.id;
+      draftCurriculum = JSON.parse(JSON.stringify(found));
+      draftCurriculum.targetChildIds = Array.isArray(draftCurriculum.targetChildIds) ? draftCurriculum.targetChildIds : [];
+      draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+      curriculumPickerOpen = false;
+      curriculumPickerSearch = "";
+      curriculumPickerAgeFilter = "MATCH";
+      curriculumPickerSelectedIds = [];
+      aiCurriculumFocus = "";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    cancelCurriculumEditor() {
+      editingCurriculumId = null;
+      draftCurriculum = null;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    _syncCurriculumDraftFromDom() {
+      if (!draftCurriculum) return;
+      const g = (id) => document.getElementById(id);
+      if (g("currEdTitle")) draftCurriculum.title = g("currEdTitle").value;
+      if (g("currEdDesc")) draftCurriculum.description = g("currEdDesc").value;
+      if (g("currEdMinAge")) draftCurriculum.minAge = Number(g("currEdMinAge").value);
+      if (g("currEdMaxAge")) draftCurriculum.maxAge = Number(g("currEdMaxAge").value);
+      if (g("aiCurrFocusInput")) aiCurriculumFocus = g("aiCurrFocusInput").value;
+      if (g("aiCurrCountSelect")) aiCurriculumCount = Number(g("aiCurrCountSelect").value) || 3;
+    },
+    setCurriculumApplyScope(scope) {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum) return;
+      draftCurriculum.applyScope = scope === "age_group" ? "age_group" : "children";
+      render();
+    },
+    toggleCurriculumTargetChild(childId) {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum) return;
+      const arr = Array.isArray(draftCurriculum.targetChildIds) ? draftCurriculum.targetChildIds : [];
+      if (arr.includes(childId)) {
+        draftCurriculum.targetChildIds = arr.filter((id) => id !== childId);
+      } else {
+        draftCurriculum.targetChildIds = [...arr, childId];
+      }
+      render();
+    },
+    setCurriculumDeliveryMode(mode) {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum) return;
+      draftCurriculum.deliveryMode = mode === "replace" ? "replace" : "prepend";
+      render();
+    },
+    toggleCurriculumDraftActive() {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum) return;
+      draftCurriculum.isActive = draftCurriculum.isActive === false;
+      render();
+    },
+    startCreateCurriculumLesson() {
+      if (!lessonRepoUnlocked || !draftCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+      const nextNum = (draftCurriculum.lessons || []).length + 1;
+      let minAge = Number(draftCurriculum.minAge || 6);
+      let maxAge = Number(draftCurriculum.maxAge || 12);
+      if (draftCurriculum.applyScope !== "age_group" && (draftCurriculum.targetChildIds || []).length) {
+        const ch = getChildByIdEnriched(draftCurriculum.targetChildIds[0]);
+        if (ch) {
+          const a = Math.max(3, Math.min(18, Math.round(ch.age || 8)));
+          minAge = Math.max(3, a - 1);
+          maxAge = Math.min(18, a + 1);
+        }
+      }
+      editingRepoLessonId = "NEW";
+      draftRepoLesson = {
+        id: "cl_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        minAge,
+        maxAge,
+        tags: ["curiosity", "empathy"],
+        dayLabel: `Bài ${nextNum}`,
+        pillar: "Kỹ năng mềm",
+        pillarColor: "blue",
+        title: "",
+        durationWeekday: 15,
+        durationWeekend: 25,
+        image: LESSON_IMAGE_OPTIONS[0].path,
+        imageCaption: "Quan sát tình huống và suy nghĩ từ nhiều góc nhìn.",
+        hook: "",
+        theory: [""],
+        visualStory: "",
+        quiz: [
+          {
+            category: "curiosity",
+            points: 15,
+            q: "",
+            options: [
+              { text: "", best: true, feedback: "" },
+              { text: "", best: false, feedback: "" }
+            ]
+          }
+        ],
+        openQuestion: "",
+        parentRubric: "Đánh giá 1–5 sao theo chiều sâu suy nghĩ của con.",
+        realLifeMission: ""
+      };
+      draftRepoLessonMeta = {
+        curriculumDraftMode: true,
+        curriculumLessonIndex: -1,
+        source: "curriculum",
+        sourceLabel: "Bài thuộc giáo trình",
+        isBuiltIn: false,
+        isEdited: false,
+        ownerChildId: null,
+        seqLabel: `Bài ${nextNum}`
+      };
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    openCurriculumLessonEditor(idx) {
+      if (!lessonRepoUnlocked || !draftCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+      const target = (draftCurriculum.lessons || [])[idx];
+      if (!target) return;
+      editingRepoLessonId = target.id || `cl_edit_${idx}`;
+      draftRepoLesson = JSON.parse(JSON.stringify(target));
+      draftRepoLesson.quiz = Array.isArray(draftRepoLesson.quiz) ? draftRepoLesson.quiz : [];
+      draftRepoLesson.theory = Array.isArray(draftRepoLesson.theory) ? draftRepoLesson.theory : [];
+      draftRepoLessonMeta = {
+        curriculumDraftMode: true,
+        curriculumLessonIndex: idx,
+        source: "curriculum",
+        sourceLabel: "Bài thuộc giáo trình",
+        isBuiltIn: false,
+        isEdited: false,
+        ownerChildId: null,
+        seqLabel: `Bài ${idx + 1}`
+      };
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    moveCurriculumLesson(idx, dir) {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum || !Array.isArray(draftCurriculum.lessons)) return;
+      const nextIdx = idx + dir;
+      if (nextIdx < 0 || nextIdx >= draftCurriculum.lessons.length) return;
+      const arr = draftCurriculum.lessons;
+      const tmp = arr[idx];
+      arr[idx] = arr[nextIdx];
+      arr[nextIdx] = tmp;
+      render();
+    },
+    removeCurriculumLesson(idx) {
+      this._syncCurriculumDraftFromDom();
+      if (!draftCurriculum || !Array.isArray(draftCurriculum.lessons)) return;
+      draftCurriculum.lessons.splice(idx, 1);
+      render();
+    },
+    toggleCurriculumLessonPicker() {
+      this._syncCurriculumDraftFromDom();
+      curriculumPickerOpen = !curriculumPickerOpen;
+      curriculumPickerSelectedIds = [];
+      render();
+    },
+    onCurriculumPickerSearch(val) {
+      curriculumPickerSearch = String(val || "");
+      const catalog = getMasterLessonCatalog();
+      const listEl = document.getElementById("currPickerListContainer");
+      if (listEl) listEl.innerHTML = renderCurriculumLessonPickerHtml(catalog);
+    },
+    setCurriculumPickerAgeFilter(filterId) {
+      this._syncCurriculumDraftFromDom();
+      curriculumPickerAgeFilter = filterId || "MATCH";
+      render();
+    },
+    toggleCurriculumPickerLesson(lessonId) {
+      if (curriculumPickerSelectedIds.includes(lessonId)) {
+        curriculumPickerSelectedIds = curriculumPickerSelectedIds.filter((id) => id !== lessonId);
+      } else {
+        curriculumPickerSelectedIds = [...curriculumPickerSelectedIds, lessonId];
+      }
+      const cntEl = document.getElementById("currPickerSelectedCount");
+      if (cntEl) cntEl.textContent = `Đã chọn: ${curriculumPickerSelectedIds.length}`;
+      const btnEl = document.getElementById("currPickerConfirmBtn");
+      if (btnEl) {
+        btnEl.textContent = `➕ Thêm ${curriculumPickerSelectedIds.length > 0 ? `${curriculumPickerSelectedIds.length} ` : ""}bài đã chọn vào Bộ`;
+      }
+      const catalog = getMasterLessonCatalog();
+      const listEl = document.getElementById("currPickerListContainer");
+      if (listEl) listEl.innerHTML = renderCurriculumLessonPickerHtml(catalog);
+    },
+    addSelectedPickerLessonsToCurriculum() {
+      if (!draftCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+      if (!curriculumPickerSelectedIds.length) {
+        return showToast("⚠️ Hãy tick chọn ít nhất 1 bài trong Kho!");
+      }
+      const catalog = getMasterLessonCatalog();
+      const now = Date.now();
+      let added = 0;
+      draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+      curriculumPickerSelectedIds.forEach((lid, i) => {
+        const entry = catalog.find((it) => it.id === lid);
+        if (!entry || !entry.lesson) return;
+        const clone = JSON.parse(JSON.stringify(entry.lesson));
+        const nextNum = draftCurriculum.lessons.length + 1;
+        clone.id = `cl_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        clone.sourceLessonId = entry.id;
+        clone.isCurriculumLesson = true;
+        clone.dayLabel = `Bài ${nextNum}`;
+        draftCurriculum.lessons.push(clone);
+        added += 1;
+      });
+      curriculumPickerSelectedIds = [];
+      curriculumPickerOpen = false;
+      showToast(`✅ Đã thêm ${added} bài từ Kho vào bộ giáo trình!`);
+      render();
+    },
+    autoSuggestCurriculumLessons() {
+      if (!draftCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+      const catalog = getMasterLessonCatalog();
+      const allLessons = catalog.map((it) => it.lesson);
+      let ranked = allLessons;
+
+      const firstTargetId = (draftCurriculum.targetChildIds || [])[0];
+      const targetChild = draftCurriculum.applyScope !== "age_group" && firstTargetId ? getChildByIdEnriched(firstTargetId) : null;
+      if (targetChild && targetChild.screenAllowed) {
+        ranked = Advisor.sortAndFilterLessons(targetChild, allLessons);
+      } else {
+        const minA = Number(draftCurriculum.minAge || 6);
+        const maxA = Number(draftCurriculum.maxAge || 12);
+        const ageMatched = allLessons.filter((l) => Number(l.minAge || 6) <= maxA && Number(l.maxAge || 18) >= minA);
+        ranked = ageMatched.length ? ageMatched : allLessons;
+      }
+
+      const existingKeys = new Set(
+        (draftCurriculum.lessons || []).map((l) => l.topicKey || Advisor.normalizeTopicKey(l.title))
+      );
+      const existingSrc = new Set((draftCurriculum.lessons || []).map((l) => l.sourceLessonId || l.id));
+      const picks = ranked
+        .filter((l) => !existingSrc.has(l.id) && !existingKeys.has(l.topicKey || Advisor.normalizeTopicKey(l.title)))
+        .slice(0, 5);
+
+      if (!picks.length) {
+        return showToast("ℹ️ Các bài phù hợp nhất đã có sẵn trong bộ giáo trình này!");
+      }
+
+      const now = Date.now();
+      draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+      picks.forEach((orig, i) => {
+        const clone = JSON.parse(JSON.stringify(orig));
+        const nextNum = draftCurriculum.lessons.length + 1;
+        clone.id = `cl_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        clone.sourceLessonId = orig.id;
+        clone.isCurriculumLesson = true;
+        clone.dayLabel = `Bài ${nextNum}`;
+        draftCurriculum.lessons.push(clone);
+      });
+      showToast(`⚡ Đã gợi ý & thêm ${picks.length} bài phù hợp nhất vào bộ giáo trình!`);
+      render();
+    },
+    setAiCurriculumCount(val) {
+      this._syncCurriculumDraftFromDom();
+      aiCurriculumCount = Math.max(2, Math.min(5, Number(val) || 3));
+      render();
+    },
+    async generateCurriculumWithAI() {
+      if (!lessonRepoUnlocked || !draftCurriculum || aiBusyCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+      if (!state.geminiApiKey) {
+        showToast("🔑 Hãy dán Gemini API Key trong ⚙️ Cài Đặt → 🤖 Kết nối AI trước nhé!");
+        this.goToAiSettings();
+        return;
+      }
+
+      const selectedChildren = (draftCurriculum.targetChildIds || [])
+        .map((cid) => getChildByIdEnriched(cid))
+        .filter(Boolean);
+      let targetContext = "";
+      let minAge = Number(draftCurriculum.minAge || 6);
+      let maxAge = Number(draftCurriculum.maxAge || 12);
+
+      if (draftCurriculum.applyScope !== "age_group" && selectedChildren.length) {
+        targetContext = selectedChildren
+          .map((ch) => Advisor.buildProfileContextForAI(ch, getPState(ch.id)))
+          .join("\n---\n");
+        const ages = selectedChildren.map((ch) => Number(ch.age || 8));
+        minAge = Math.max(3, Math.floor(Math.min(...ages)) - 1);
+        maxAge = Math.min(18, Math.ceil(Math.max(...ages)) + 1);
+      } else {
+        targetContext = `Nhóm độ tuổi mục tiêu: ${minAge} – ${maxAge} tuổi.`;
+      }
+
+      const sourceNotice = draftCurriculum.sourceNoticeId
+        ? (state.profileChangeNotices || []).find((n) => n && n.id === draftCurriculum.sourceNoticeId)
+        : null;
+      const recentChangesText =
+        sourceNotice && Array.isArray(sourceNotice.changes) && sourceNotice.changes.length
+          ? sourceNotice.changes.map((c) => `- ${c.label}: ${c.from} → ${c.to}`).join("\n")
+          : "";
+
+      const existingTitles = [
+        ...(draftCurriculum.lessons || []).map((l) => l.title),
+        ...getMasterLessonCatalog().map((it) => it.lesson.title)
+      ].slice(0, 45);
+
+      aiBusyCurriculum = true;
+      render();
+      try {
+        const res = await Advisor.generateCurriculumPackWithAI(
+          state.geminiApiKey,
+          targetContext,
+          {
+            lessonCount: aiCurriculumCount,
+            curriculumTitle: draftCurriculum.title || "Bộ giáo trình kỹ năng mềm mới",
+            focusNote: aiCurriculumFocus || draftCurriculum.description || "",
+            recentChangesText,
+            minAge,
+            maxAge
+          },
+          existingTitles,
+          state.geminiModel
+        );
+        if (!res.lessons || !res.lessons.length) {
+          throw new Error("AI không trả về danh sách bài học hợp lệ.");
+        }
+        draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+        const baseCount = draftCurriculum.lessons.length;
+        res.lessons.forEach((l, i) => {
+          l.dayLabel = `Bài ${baseCount + i + 1}`;
+          draftCurriculum.lessons.push(l);
+        });
+        if (!draftCurriculum.description && res.description) {
+          draftCurriculum.description = res.description;
+        }
+        showToast(`✨ AI đã soạn thêm ${res.lessons.length} bài vào bộ giáo trình!`);
+      } catch (err) {
+        showToast("❌ Lỗi AI soạn bộ giáo trình: " + err.message);
+      } finally {
+        aiBusyCurriculum = false;
+        render();
+      }
+    },
+    saveCurriculumEditor() {
+      if (!lessonRepoUnlocked || !draftCurriculum) return;
+      this._syncCurriculumDraftFromDom();
+
+      const title = String(draftCurriculum.title || "").trim();
+      if (!title) return showToast("⚠️ Vui lòng nhập tên bộ giáo trình!");
+
+      const applyScope = draftCurriculum.applyScope === "age_group" ? "age_group" : "children";
+      const targetChildIds = Array.isArray(draftCurriculum.targetChildIds)
+        ? Array.from(new Set(draftCurriculum.targetChildIds))
+        : [];
+      if (applyScope === "children" && targetChildIds.length === 0) {
+        return showToast("⚠️ Vui lòng chọn ít nhất 1 bé để gắn bộ giáo trình (hoặc đổi sang 'Theo khoảng tuổi')!");
+      }
+
+      const lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+      if (lessons.length === 0) {
+        return showToast("⚠️ Vui lòng thêm ít nhất 1 bài học vào bộ giáo trình trước khi lưu!");
+      }
+
+      let minAge = Number(draftCurriculum.minAge || 6);
+      let maxAge = Number(draftCurriculum.maxAge || 12);
+      if (minAge > maxAge) {
+        const tmp = minAge;
+        minAge = maxAge;
+        maxAge = tmp;
+      }
+
+      const now = Date.now();
+      const savedObj = {
+        id: editingCurriculumId === "NEW" ? draftCurriculum.id || "curr_" + now : editingCurriculumId,
+        title,
+        description: String(draftCurriculum.description || "").trim(),
+        applyScope,
+        targetChildIds: applyScope === "children" ? targetChildIds : [],
+        minAge,
+        maxAge,
+        deliveryMode: draftCurriculum.deliveryMode === "replace" ? "replace" : "prepend",
+        isActive: draftCurriculum.isActive !== false,
+        sourceNoticeId: draftCurriculum.sourceNoticeId || null,
+        lessons: lessons.map((l, idx) => ({
+          ...l,
+          order: idx + 1,
+          isCurriculumLesson: true,
+          dayLabel: String(l.dayLabel || "").trim() || `Bài ${idx + 1}`
+        })),
+        createdAt: draftCurriculum.createdAt || now,
+        updatedAt: now,
+        createdDateLabel: draftCurriculum.createdDateLabel || getTodayStr()
+      };
+
+      state.customCurriculums = Array.isArray(state.customCurriculums) ? state.customCurriculums : [];
+      const existingIdx = state.customCurriculums.findIndex((c) => c && c.id === savedObj.id);
+      if (existingIdx >= 0) {
+        state.customCurriculums[existingIdx] = savedObj;
+      } else {
+        state.customCurriculums.unshift(savedObj);
+      }
+
+      // Đánh dấu đã xử lý cho thông báo gốc và các thông báo chưa đọc của các bé vừa được tạo giáo trình
+      const targetSet = new Set(savedObj.targetChildIds || []);
+      (state.profileChangeNotices || []).forEach((n) => {
+        if (!n) return;
+        const isSource = savedObj.sourceNoticeId && n.id === savedObj.sourceNoticeId;
+        const isUnreadForTarget = n.status !== "handled" && applyScope === "children" && targetSet.has(n.childId);
+        if (isSource || isUnreadForTarget) {
+          n.status = "handled";
+          n.handledAction = "curriculum_created";
+          n.handledAt = now;
+          n.updatedAt = now;
+          n.curriculumId = savedObj.id;
+        }
+      });
+
+      // Đồng bộ currentLessonId cho các bé áp dụng bộ giáo trình đang bật
+      if (savedObj.isActive) {
+        (state.profiles || []).forEach((pr) => {
+          const enriched = Advisor.enrichProfile(pr);
+          const matched = getMatchingCustomCurriculums(enriched).some((c) => c.id === savedObj.id);
+          if (!matched) return;
+          const pState = getPState(pr.id);
+          const avail = getAvailableLessons(enriched, pState);
+          if (!avail.length) return;
+          const firstUnfinishedInCurr = savedObj.lessons.find((l) => !pState.completedLessons.includes(l.id));
+          if (!avail.some((l) => l.id === pState.currentLessonId)) {
+            pState.currentLessonId = (firstUnfinishedInCurr && firstUnfinishedInCurr.id) || avail[0].id;
+            pState.currentStep = 0;
+          } else if (existingIdx < 0 && firstUnfinishedInCurr) {
+            pState.currentLessonId = firstUnfinishedInCurr.id;
+            pState.currentStep = 0;
+          }
+        });
+      }
+
+      editingCurriculumId = null;
+      draftCurriculum = null;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
+      lessonRepoSubTab = "curriculums";
+      saveState({ syncCloud: true });
+      showToast(`🎉 Đã lưu bộ giáo trình "${savedObj.title}" (${savedObj.lessons.length} bài)!`);
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    toggleCurriculumActive(currId) {
+      if (!lessonRepoUnlocked) return;
+      const found = (state.customCurriculums || []).find((c) => c && c.id === currId);
+      if (!found) return;
+      found.isActive = found.isActive === false;
+      found.updatedAt = Date.now();
+      saveState({ syncCloud: true });
+      showToast(found.isActive ? `▶️ Đã bật áp dụng "${found.title}"!` : `⏸️ Đã tạm tắt "${found.title}".`);
+      render();
+    },
+    duplicateCurriculum(currId) {
+      if (!lessonRepoUnlocked) return;
+      const found = (state.customCurriculums || []).find((c) => c && c.id === currId);
+      if (!found) return;
+      const now = Date.now();
+      const copy = JSON.parse(JSON.stringify(found));
+      copy.id = "curr_" + now;
+      copy.title = `${found.title} (Bản sao)`;
+      copy.sourceNoticeId = null;
+      copy.createdAt = now;
+      copy.updatedAt = now;
+      copy.createdDateLabel = getTodayStr();
+      copy.lessons = (copy.lessons || []).map((l, idx) => ({
+        ...l,
+        id: `cl_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+      }));
+      editingCurriculumId = "NEW";
+      draftCurriculum = copy;
+      curriculumPickerOpen = false;
+      curriculumPickerSelectedIds = [];
+      showToast("📋 Đã nhân bản — bạn có thể chỉnh sửa và gắn cho bé khác!");
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    deleteCustomCurriculum(currId) {
+      if (!lessonRepoUnlocked) return;
+      const target = (state.customCurriculums || []).find((c) => c && c.id === currId);
+      if (!target) return;
+      openConfirmModal({
+        icon: "🗑️",
+        title: "Xóa bộ giáo trình này?",
+        message: `Bộ giáo trình "${target.title}" sẽ bị xóa. Các bé đang dùng bộ này sẽ tự động quay về lộ trình phù hợp tiếp theo (điểm và bài đã hoàn thành vẫn được giữ nguyên).`,
+        confirmText: "🗑️ Xóa giáo trình",
+        confirmBtnClass: "btn-danger",
+        onConfirm: () => {
+          const removedLessonIds = new Set((target.lessons || []).map((l) => l.id));
+          state.customCurriculums = (state.customCurriculums || []).filter((c) => c && c.id !== currId);
+          (state.profileChangeNotices || []).forEach((n) => {
+            if (n && n.curriculumId === currId) {
+              n.curriculumId = null;
+              n.updatedAt = Date.now();
+            }
+          });
+          Object.keys(state.byProfile || {}).forEach((cid) => {
+            const ps = state.byProfile[cid];
+            if (ps && removedLessonIds.has(ps.currentLessonId)) {
+              ps.currentLessonId = null;
+              ps.currentStep = 0;
+            }
+          });
+          state.deletedIds = state.deletedIds || { parents: [], profiles: [], lessons: [], curriculums: [], notices: [] };
+          state.deletedIds.curriculums = Array.from(new Set([...(state.deletedIds.curriculums || []), currId]));
+          if (editingCurriculumId === currId) {
+            editingCurriculumId = null;
+            draftCurriculum = null;
+            curriculumPickerOpen = false;
+            curriculumPickerSelectedIds = [];
+          }
+          saveState({ syncCloud: true });
+          showToast(`🗑️ Đã xóa bộ giáo trình "${target.title}".`);
+          render();
+        }
+      });
+    },
+    onLessonRepoSearch(val) {
+      lessonRepoSearch = String(val || "");
+      const catalog = getMasterLessonCatalog();
+      const filtered = filterMasterCatalog(catalog, lessonRepoSearch, lessonRepoAgeFilter);
+      const listEl = document.getElementById("lessonRepoListContainer");
+      if (listEl) listEl.innerHTML = renderLessonRepoListHtml(catalog);
+      const countEl = document.getElementById("lessonRepoCountBadge");
+      if (countEl) countEl.innerHTML = `Hiển thị <strong>${filtered.length}</strong> / ${catalog.length} bài học`;
+      const clearBtn = document.getElementById("lessonRepoSearchClearBtn");
+      if (clearBtn) clearBtn.classList.toggle("hidden", !lessonRepoSearch);
+    },
+    clearLessonRepoSearch() {
+      lessonRepoSearch = "";
+      const inp = document.getElementById("lessonRepoSearchInput");
+      if (inp) {
+        inp.value = "";
+        inp.focus();
+      }
+      this.onLessonRepoSearch("");
+    },
+    setLessonRepoAgeFilter(filterId) {
+      lessonRepoAgeFilter = filterId || "ALL";
+      render();
+    },
+    _syncRepoEditorDraftFromDom() {
+      if (!draftRepoLesson) return;
+      const g = (id) => document.getElementById(id);
+      if (g("repoEdTitle")) draftRepoLesson.title = g("repoEdTitle").value;
+      if (g("repoEdPillar")) draftRepoLesson.pillar = g("repoEdPillar").value;
+      if (g("repoEdColor")) draftRepoLesson.pillarColor = g("repoEdColor").value;
+      if (g("repoEdMinAge")) draftRepoLesson.minAge = Number(g("repoEdMinAge").value);
+      if (g("repoEdMaxAge")) draftRepoLesson.maxAge = Number(g("repoEdMaxAge").value);
+      if (g("repoEdDayLabel")) draftRepoLesson.dayLabel = g("repoEdDayLabel").value;
+      if (g("repoEdImage")) draftRepoLesson.image = g("repoEdImage").value;
+      if (g("repoEdImageCaption")) draftRepoLesson.imageCaption = g("repoEdImageCaption").value;
+      if (g("repoEdHook")) draftRepoLesson.hook = g("repoEdHook").value;
+      if (g("repoEdTheory")) {
+        draftRepoLesson.theory = g("repoEdTheory")
+          .value.split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      if (g("repoEdStory")) draftRepoLesson.visualStory = g("repoEdStory").value;
+      if (g("repoEdOpenQ")) draftRepoLesson.openQuestion = g("repoEdOpenQ").value;
+      if (g("repoEdRubric")) draftRepoLesson.parentRubric = g("repoEdRubric").value;
+      if (g("repoEdMission")) draftRepoLesson.realLifeMission = g("repoEdMission").value;
+
+      if (Array.isArray(draftRepoLesson.quiz)) {
+        draftRepoLesson.quiz = draftRepoLesson.quiz.map((q, qIdx) => {
+          const nextQ = { ...q };
+          if (g(`repoQText_${qIdx}`)) nextQ.q = g(`repoQText_${qIdx}`).value;
+          if (g(`repoQCat_${qIdx}`)) nextQ.category = g(`repoQCat_${qIdx}`).value;
+          if (g(`repoQPts_${qIdx}`)) nextQ.points = Math.max(5, Number(g(`repoQPts_${qIdx}`).value) || 15);
+          nextQ.options = (q.options || []).map((opt, oIdx) => ({
+            text: g(`repoQOptText_${qIdx}_${oIdx}`) ? g(`repoQOptText_${qIdx}_${oIdx}`).value : opt.text,
+            best: g(`repoQOptBest_${qIdx}_${oIdx}`) ? Boolean(g(`repoQOptBest_${qIdx}_${oIdx}`).checked) : Boolean(opt.best),
+            feedback: g(`repoQOptFb_${qIdx}_${oIdx}`) ? g(`repoQOptFb_${qIdx}_${oIdx}`).value : opt.feedback
+          }));
+          return nextQ;
+        });
+      }
+    },
+    openLessonRepoEditor(lessonId) {
+      if (!lessonRepoUnlocked) return;
+      const catalog = getMasterLessonCatalog();
+      const entry = catalog.find((it) => it.id === lessonId);
+      if (!entry) return showToast("Không tìm thấy bài học trong kho!");
+      editingRepoLessonId = entry.id;
+      draftRepoLesson = JSON.parse(JSON.stringify(entry.lesson));
+      draftRepoLesson.quiz = Array.isArray(draftRepoLesson.quiz) ? draftRepoLesson.quiz : [];
+      draftRepoLesson.theory = Array.isArray(draftRepoLesson.theory) ? draftRepoLesson.theory : [];
+      draftRepoLessonMeta = {
+        source: entry.source,
+        sourceLabel: entry.sourceLabel,
+        isBuiltIn: entry.isBuiltIn,
+        isEdited: entry.isEdited,
+        ownerChildId: entry.ownerChildId || null,
+        seqLabel: entry.seqLabel
+      };
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    startCreateRepoLesson() {
+      if (!lessonRepoUnlocked) return;
+      const defaultAge = LESSON_REPO_AGE_GROUPS.find((g) => g.id === lessonRepoAgeFilter);
+      editingRepoLessonId = "NEW";
+      draftRepoLesson = {
+        id: "repo_" + Date.now(),
+        minAge: defaultAge ? defaultAge.min : 6,
+        maxAge: defaultAge ? Math.max(defaultAge.max, 12) : 12,
+        tags: ["curiosity", "empathy"],
+        dayLabel: "Bài tự soạn",
+        pillar: "Kỹ năng mềm",
+        pillarColor: "blue",
+        title: "",
+        durationWeekday: 15,
+        durationWeekend: 25,
+        image: LESSON_IMAGE_OPTIONS[0].path,
+        imageCaption: "Quan sát tình huống và suy nghĩ từ nhiều góc nhìn.",
+        hook: "",
+        theory: [""],
+        visualStory: "",
+        quiz: [
+          {
+            category: "curiosity",
+            points: 15,
+            q: "",
+            options: [
+              { text: "", best: true, feedback: "" },
+              { text: "", best: false, feedback: "" }
+            ]
+          }
+        ],
+        openQuestion: "",
+        parentRubric: "Đánh giá 1–5 sao theo chiều sâu suy nghĩ của con.",
+        realLifeMission: ""
+      };
+      draftRepoLessonMeta = {
+        source: "shared",
+        sourceLabel: "Bài tự tạo",
+        isBuiltIn: false,
+        isEdited: false,
+        ownerChildId: null,
+        seqLabel: "Mới"
+      };
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    cancelLessonRepoEditor() {
+      editingRepoLessonId = null;
+      draftRepoLesson = null;
+      draftRepoLessonMeta = null;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    addRepoQuizQuestion() {
+      this._syncRepoEditorDraftFromDom();
+      if (!draftRepoLesson) return;
+      draftRepoLesson.quiz = Array.isArray(draftRepoLesson.quiz) ? draftRepoLesson.quiz : [];
+      draftRepoLesson.quiz.push({
+        category: "curiosity",
+        points: 15,
+        q: "",
+        options: [
+          { text: "", best: true, feedback: "" },
+          { text: "", best: false, feedback: "" }
+        ]
+      });
+      render();
+    },
+    removeRepoQuizQuestion(qIdx) {
+      this._syncRepoEditorDraftFromDom();
+      if (!draftRepoLesson || !Array.isArray(draftRepoLesson.quiz)) return;
+      draftRepoLesson.quiz.splice(qIdx, 1);
+      render();
+    },
+    addRepoQuizOption(qIdx) {
+      this._syncRepoEditorDraftFromDom();
+      if (!draftRepoLesson || !draftRepoLesson.quiz || !draftRepoLesson.quiz[qIdx]) return;
+      draftRepoLesson.quiz[qIdx].options.push({ text: "", best: false, feedback: "" });
+      render();
+    },
+    removeRepoQuizOption(qIdx, oIdx) {
+      this._syncRepoEditorDraftFromDom();
+      if (!draftRepoLesson || !draftRepoLesson.quiz || !draftRepoLesson.quiz[qIdx]) return;
+      if (draftRepoLesson.quiz[qIdx].options.length <= 2) return;
+      draftRepoLesson.quiz[qIdx].options.splice(oIdx, 1);
+      render();
+    },
+    saveLessonRepoEditor() {
+      if (!lessonRepoUnlocked || !draftRepoLesson) return;
+      this._syncRepoEditorDraftFromDom();
+
+      const title = String(draftRepoLesson.title || "").trim();
+      if (!title) return showToast("⚠️ Vui lòng nhập tên bài học trước khi lưu!");
+
+      let minAge = Number(draftRepoLesson.minAge || 6);
+      let maxAge = Number(draftRepoLesson.maxAge || 12);
+      if (minAge > maxAge) {
+        const tmp = minAge;
+        minAge = maxAge;
+        maxAge = tmp;
+      }
+
+      const cleanedQuiz = (draftRepoLesson.quiz || [])
+        .map((q) => {
+          const qText = String(q.q || "").trim();
+          const opts = (q.options || [])
+            .map((o) => ({
+              text: String(o.text || "").trim(),
+              best: Boolean(o.best),
+              feedback: String(o.feedback || "").trim() || "Cảm ơn con đã chia sẻ góc nhìn của mình!"
+            }))
+            .filter((o) => o.text);
+          if (!qText || opts.length < 2) return null;
+          if (!opts.some((o) => o.best)) opts[0].best = true;
+          return {
+            category: q.category || "curiosity",
+            points: Math.max(5, Number(q.points) || 15),
+            q: qText,
+            options: opts
+          };
+        })
+        .filter(Boolean);
+
+      const openQ = String(draftRepoLesson.openQuestion || "").trim();
+      const updatedFields = {
+        title,
+        pillar: String(draftRepoLesson.pillar || "Kỹ năng mềm").trim(),
+        pillarColor: draftRepoLesson.pillarColor || "blue",
+        minAge,
+        maxAge,
+        dayLabel: String(draftRepoLesson.dayLabel || "").trim() || "Bài học",
+        image: draftRepoLesson.image || LESSON_IMAGE_OPTIONS[0].path,
+        imageCaption: String(draftRepoLesson.imageCaption || "").trim(),
+        hook: String(draftRepoLesson.hook || "").trim(),
+        theory: Array.isArray(draftRepoLesson.theory) ? draftRepoLesson.theory.filter(Boolean) : [],
+        visualStory: String(draftRepoLesson.visualStory || "").trim(),
+        quiz: cleanedQuiz,
+        openQuestion: openQ || null,
+        hasOpenQuestion: Boolean(openQ),
+        parentRubric: String(draftRepoLesson.parentRubric || "").trim() || null,
+        realLifeMission: String(draftRepoLesson.realLifeMission || "").trim()
+      };
+
+      const now = Date.now();
+      const meta = draftRepoLessonMeta || {};
+
+      if (meta.curriculumDraftMode && draftCurriculum) {
+        draftCurriculum.lessons = Array.isArray(draftCurriculum.lessons) ? draftCurriculum.lessons : [];
+        const lessonObj = {
+          id:
+            editingRepoLessonId === "NEW"
+              ? draftRepoLesson.id || `cl_${now}_${Math.random().toString(36).slice(2, 6)}`
+              : editingRepoLessonId,
+          topicKey: Advisor.normalizeTopicKey(title) || `curr-bai-${now}`,
+          tags: Array.isArray(draftRepoLesson.tags) && draftRepoLesson.tags.length ? draftRepoLesson.tags : ["curiosity", "empathy", "ethics"],
+          durationWeekday: Number(draftRepoLesson.durationWeekday || 15),
+          durationWeekend: Number(draftRepoLesson.durationWeekend || 25),
+          isCurriculumLesson: true,
+          sourceLessonId: draftRepoLesson.sourceLessonId || null,
+          isAiGenerated: Boolean(draftRepoLesson.isAiGenerated),
+          updatedAt: now,
+          ...updatedFields
+        };
+        if (meta.curriculumLessonIndex >= 0 && meta.curriculumLessonIndex < draftCurriculum.lessons.length) {
+          draftCurriculum.lessons[meta.curriculumLessonIndex] = lessonObj;
+          showToast(`✅ Đã cập nhật bài "${title}" trong bộ giáo trình!`);
+        } else {
+          draftCurriculum.lessons.push(lessonObj);
+          showToast(`✅ Đã thêm bài "${title}" vào bộ giáo trình!`);
+        }
+        editingRepoLessonId = null;
+        draftRepoLesson = null;
+        draftRepoLessonMeta = null;
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      if (editingRepoLessonId === "NEW") {
+        const newLesson = {
+          id: "repo_" + now,
+          topicKey: Advisor.normalizeTopicKey(title) || ("bai-" + now),
+          tags: ["curiosity", "empathy", "ethics"],
+          durationWeekday: 15,
+          durationWeekend: 25,
+          isCustomAdded: false,
+          isSharedBank: true,
+          isManualRepo: true,
+          createdAt: getTodayStr(),
+          updatedAt: now,
+          ...updatedFields
+        };
+        state.sharedLessonBank = state.sharedLessonBank || [];
+        state.sharedLessonBank.push(newLesson);
+        showToast(`✅ Đã thêm bài "${title}" vào Kho dữ liệu!`);
+      } else if (meta.source === "shared") {
+        const idx = (state.sharedLessonBank || []).findIndex((l) => l.id === editingRepoLessonId);
+        if (idx >= 0) {
+          state.sharedLessonBank[idx] = {
+            ...state.sharedLessonBank[idx],
+            ...updatedFields,
+            updatedAt: now
+          };
+        }
+        if (state.lessonOverrides && state.lessonOverrides[editingRepoLessonId]) {
+          state.lessonOverrides[editingRepoLessonId] = { _reset: true, _editedAt: now };
+        }
+        showToast(`✅ Đã lưu chỉnh sửa bài "${title}"!`);
+      } else if (meta.source === "child_ai" && meta.ownerChildId && state.byProfile[meta.ownerChildId]) {
+        const arr = state.byProfile[meta.ownerChildId].aiLessons || [];
+        const idx = arr.findIndex((l) => l.id === editingRepoLessonId);
+        if (idx >= 0) {
+          arr[idx] = { ...arr[idx], ...updatedFields, updatedAt: now };
+        }
+        showToast(`✅ Đã lưu chỉnh sửa bài "${title}"!`);
+      } else {
+        state.lessonOverrides = state.lessonOverrides || {};
+        state.lessonOverrides[editingRepoLessonId] = {
+          ...updatedFields,
+          _editedAt: now
+        };
+        showToast(`✅ Đã lưu chỉnh sửa bài "${title}"!`);
+      }
+
+      editingRepoLessonId = null;
+      draftRepoLesson = null;
+      draftRepoLessonMeta = null;
+      saveState({ syncCloud: true });
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    resetRepoLessonToDefault(lessonId) {
+      if (!lessonRepoUnlocked) return;
+      openConfirmModal({
+        icon: "🔄",
+        title: "Khôi phục nội dung gốc?",
+        message: "Toàn bộ chỉnh sửa của bạn cho bài học này sẽ được đưa về nội dung mặc định ban đầu.",
+        confirmText: "Khôi phục gốc",
+        confirmBtnClass: "btn-amber",
+        onConfirm: () => {
+          state.lessonOverrides = state.lessonOverrides || {};
+          state.lessonOverrides[lessonId] = { _reset: true, _editedAt: Date.now() };
+          if (editingRepoLessonId === lessonId) {
+            editingRepoLessonId = null;
+            draftRepoLesson = null;
+            draftRepoLessonMeta = null;
+          }
+          saveState({ syncCloud: true });
+          showToast("🔄 Đã khôi phục bài học về nội dung mặc định!");
+          render();
+        }
+      });
+    },
+    deleteCustomRepoLesson(lessonId) {
+      if (!lessonRepoUnlocked) return;
+      openConfirmModal({
+        icon: "🗑️",
+        title: "Xóa bài học khỏi Kho?",
+        message: "Bài học tự tạo/AI này sẽ bị xóa khỏi Kho dữ liệu bài học.",
+        confirmText: "Xóa bài học",
+        confirmBtnClass: "btn-danger",
+        onConfirm: () => {
+          state.sharedLessonBank = (state.sharedLessonBank || []).filter((l) => l.id !== lessonId);
+          (state.profiles || []).forEach((pr) => {
+            const ps = state.byProfile && state.byProfile[pr.id];
+            if (ps && Array.isArray(ps.aiLessons)) {
+              ps.aiLessons = ps.aiLessons.filter((l) => l.id !== lessonId);
+            }
+          });
+          state.deletedIds = state.deletedIds || { parents: [], profiles: [], lessons: [] };
+          state.deletedIds.lessons = Array.from(new Set([...(state.deletedIds.lessons || []), lessonId]));
+          if (editingRepoLessonId === lessonId) {
+            editingRepoLessonId = null;
+            draftRepoLesson = null;
+            draftRepoLessonMeta = null;
+          }
+          saveState({ syncCloud: true });
+          showToast("🗑️ Đã xóa bài học khỏi Kho!");
+          render();
+        }
+      });
+    },
     exportBackupJson() {
       const safeClone = JSON.parse(JSON.stringify(state));
       safeClone.geminiApiKey = "";
@@ -3899,6 +6977,20 @@
           state = {
             ...state,
             ...parsed,
+            lessonOverrides: parsed.lessonOverrides && typeof parsed.lessonOverrides === "object" ? parsed.lessonOverrides : {},
+            customCurriculums: Array.isArray(parsed.customCurriculums) ? parsed.customCurriculums : [],
+            profileChangeNotices: Array.isArray(parsed.profileChangeNotices) ? parsed.profileChangeNotices : [],
+            adminProfileSnapshots:
+              parsed.adminProfileSnapshots && typeof parsed.adminProfileSnapshots === "object"
+                ? parsed.adminProfileSnapshots
+                : state.adminProfileSnapshots,
+            deletedIds: {
+              parents: Array.isArray(parsed.deletedIds && parsed.deletedIds.parents) ? parsed.deletedIds.parents : [],
+              profiles: Array.isArray(parsed.deletedIds && parsed.deletedIds.profiles) ? parsed.deletedIds.profiles : [],
+              lessons: Array.isArray(parsed.deletedIds && parsed.deletedIds.lessons) ? parsed.deletedIds.lessons : [],
+              curriculums: Array.isArray(parsed.deletedIds && parsed.deletedIds.curriculums) ? parsed.deletedIds.curriculums : [],
+              notices: Array.isArray(parsed.deletedIds && parsed.deletedIds.notices) ? parsed.deletedIds.notices : []
+            },
             geminiApiKey: parsed.geminiApiKey || existingKey,
             geminiModel: parsed.geminiModel || existingModel
           };
@@ -3915,6 +7007,7 @@
               owner ? owner.customRewards : AppData.rewards
             );
           });
+          reconcileAdminProfileSnapshots({ emitNotices: true });
           saveState();
           showToast("✅ Đã khôi phục toàn bộ dữ liệu thành công!");
           render();
@@ -3926,9 +7019,19 @@
     }
   };
 
+  window.addEventListener("dblclick", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".pin-keypad")) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
   window.addEventListener("keydown", function (e) {
     if (pendingConfirmModal && e.key === "Escape") {
       closeConfirmModal();
+      return;
+    }
+    if (childReplyModalMode && e.key === "Escape") {
+      window.App.closeChildReplyModal();
       return;
     }
     if (state.mode === "parent" && !parentUnlocked && parentAuthView === "login") {
@@ -3970,6 +7073,11 @@
       saveState();
       showToast(`☁️ Đã tự động kết nối Server Gia Đình (${quickCfg.familyCode})!`);
     }
+  }
+
+  if (state.adminProfileSnapshots === null) {
+    reconcileAdminProfileSnapshots({ emitNotices: false });
+    saveState();
   }
 
   render();

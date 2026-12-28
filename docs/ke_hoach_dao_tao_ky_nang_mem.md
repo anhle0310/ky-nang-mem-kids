@@ -161,3 +161,19 @@ Bạn có thể sử dụng ngay Antigravity để biến bản thiết kế nà
    - Có 2 chế độ: **Góc của Con** (giao diện hoạt hình thân thiện, bài học hàng ngày, hình ảnh minh họa, trắc nghiệm cộng điểm, bảng huy hiệu, đổi quà gia đình) và **Góc Phụ Huynh** (xem biểu đồ điểm tiếp thu, tự động chỉnh thời lượng ngày thường/cuối tuần, nhập nhận xét câu hỏi mở, quản lý hồ sơ riêng cho anh 8 tuổi & em 6 tuổi).
 2. **Hướng 2 – Bộ giáo trình theo Tuần/Tháng kèm Hình ảnh minh họa:**
    - Xây dựng trước lộ trình 30 ngày đầu tiên cho bé trai 8 tuổi dưới dạng tài liệu/trang web đọc offline kèm tranh minh họa được tạo riêng cho từng bài học để bố mẹ đồng hành trực tiếp cùng con.
+
+---
+
+## 7. Chuyên đề Bổ sung (Tuần 5): Tư duy Biện chứng & Ứng xử khi Người lớn Cáu giận Không rõ Nguyên nhân
+
+### Mục tiêu Sư phạm & Tâm lý
+Giúp trẻ hình thành **tư duy biện chứng (đa chiều, đặt sự việc trong bối cảnh nhân – quả)** khi đối mặt với cơn cáu giận bất ngờ hoặc vô cớ từ người lớn — tránh 2 cực đoan có hại (*tự đổ lỗi, tổn thương lòng tự trọng* hoặc *chống đối, cãi tay đôi / thu mình oán giận*).
+
+### Cấu trúc 4 Bài học Liên hoàn (Đã tích hợp vào Ứng dụng & Kho Dữ Liệu Bài Học)
+
+| Bài | Độ tuổi | Nội dung cốt lõi |
+| :--- | :--- | :--- |
+| **Bài 1 (Ngày 31):** *Tảng băng trôi & Tư duy Biện chứng* | 6 – 16t | Phân biệt 2 khả năng đằng sau cơn giận (lỗi nhỏ bé chưa nhận ra vs cơn giận "lạc địa chỉ / vô cớ" do chiếc ly căng thẳng của người lớn đã đầy từ công việc, mệt mỏi). Hiểu nguyên tắc hai mặt song song: *cảm xúc tủi thân của con là có thật* và *người lớn cũng có lúc quá tải chưa khéo kiểm soát* — hiểu bối cảnh **không** có nghĩa là phải tự nhận lỗi oan. |
+| **Bài 2 (Ngày 32):** *Sơ cứu Tâm lý Ngay lập tức & Bảo vệ Lâu dài* | 6 – 16t | **Ngay lập tức (10 giây):** Dựng lá chắn bên trong → thở chậm 4–4 thả lỏng vai → tạo khoảng lùi an toàn chờ cơn bão dịu. **Lâu dài:** Tách *hành vi cụ thể* khỏi *giá trị bản thân*; xả cảm xúc lành mạnh (viết/vẽ/tâm sự); biết tìm người lớn tin cậy khác nếu tổn thương lặp lại kéo dài. |
+| **Bài 3 (Ngày 33):** *Thái độ & Cách Đối đáp Hợp lý* | 7 – 16t | Giữ thái độ vàng *điềm tĩnh – lễ phép – giữ tự trọng* (hạ giọng nhỏ và chậm hơn 1 nhịp, tránh lườm/cãi gắt/đóng sầm cửa và tránh nhận lỗi oan). Thực hành **3 mẫu câu đối đáp**: (1) Hỏi rõ nguyên nhân nhẹ nhàng, (2) Xin khoảng dừng 5 phút khi người lớn quá nóng, (3) Trình bày rõ sự thật bình tĩnh khi bị hiểu lầm. |
+| **Bài 4 (Ngày 34):** *Cầu nối Hai Chiều: Tương tác Giải quyết Tận gốc* | 8 – 18t | Áp dụng **Thời điểm Vàng** (chỉ đối thoại khi cả hai đã nguôi). Thực hành **Công thức Đối thoại 4 Bước**: (1) Xin phép mở lời nhẹ nhàng → (2) Chia sẻ bằng *"Con cảm thấy..."* không buộc tội → (3) Hỏi thăm lắng nghe góc nhìn & áp lực của người lớn → (4) Cùng lập **"Mật mã gia đình / Quy ước lần sau"** (VD: *Mật mã Đèn Vàng / Pin Đỏ* khi một bên quá mệt) để phối hợp tốt hơn về sau. |

@@ -282,18 +282,23 @@ window.Advisor = {
     });
 
     scored.sort((a, b) => {
-      // Giữ bài Tổng kết (order 30) luôn ở cuối lộ trình 30 ngày
-      if (a.id === "day30" && b.id !== "day30") return 1;
-      if (b.id === "day30" && a.id !== "day30") return -1;
-
       // Bài AI mới tạo riêng của tuần/ngày hôm nay ưu tiên hiện ở đầu nếu chưa hoàn thành
       if (a.isSharedBank && !b.isSharedBank) return -1;
       if (b.isSharedBank && !a.isSharedBank) return 1;
 
-      // Giữ đúng mạch sư phạm Tuần 1 -> Tuần 2 -> Tuần 3 -> Tuần 4 (trong cùng tuần vẫn ưu tiên theo đặc tính bé)
+      // Giữ đúng mạch sư phạm Tuần 1 -> Tuần 2 -> Tuần 3 -> Tuần 4 -> Tuần 5 (Chuyên đề Biện chứng)
       const wA = a.week || 99;
       const wB = b.week || 99;
       if (wA !== wB) return wA - wB;
+
+      // Giữ bài Tổng kết Tháng 1 (day30) ở cuối Tuần 4
+      if (a.id === "day30" && b.id !== "day30") return 1;
+      if (b.id === "day30" && a.id !== "day30") return -1;
+
+      // Giữ đúng mạch 4 bước liên hoàn của Chuyên đề Tuần 5 (Nhận thức -> Tâm lý -> Đối đáp -> Đối thoại)
+      if (wA === 5 && wB === 5) {
+        return (a.order || a._origIdx) - (b.order || b._origIdx);
+      }
 
       if (b._priorityScore !== a._priorityScore) return b._priorityScore - a._priorityScore;
       return (a.order || a._origIdx) - (b.order || b._origIdx);
@@ -413,6 +418,35 @@ window.Advisor = {
           "Tạm để sau (14–18 tuổi): Lãi suất kép, nợ tín dụng, lừa đảo tài chính tinh vi, áp lực kiếm tiền và bất bình đẳng kinh tế xã hội."
         ],
         canInjectMoney: !state.moneySeriesAdded
+      };
+    }
+
+    if (
+      text.includes("cáu") ||
+      text.includes("giận") ||
+      text.includes("biện chứng") ||
+      text.includes("người lớn") ||
+      text.includes("mắng") ||
+      text.includes("vô cớ")
+    ) {
+      return {
+        topicTitle: `Tư duy Biện chứng & Ứng xử khi Người lớn Cáu giận (${profile.ageInfo.displayAge})`,
+        badge: "ĐÃ TÍCH HỢP CHUYÊN ĐỀ 4 BÀI (TUẦN 5)",
+        summary: `Đây là kỹ năng bản lề giúp ${profile.name} xây sức đề kháng tâm lý, vừa hiểu bối cảnh của người lớn mà không tự trách oan, vừa biết đối đáp lễ phép và đối thoại 2 chiều để giải quyết tận gốc.`,
+        now: [
+          "Tư duy biện chứng (Tảng băng trôi): Phân biệt lỗi nhỏ vô tình bé chưa thấy với cơn giận 'lạc địa chỉ' do người lớn quá tải áp lực.",
+          "Sơ cứu tâm lý 10 giây (thở chậm, dựng lá chắn cảm xúc) và bảo vệ tâm lý lâu dài (tách giá trị bản thân khỏi lời nói lúc nóng).",
+          "Thái độ điềm tĩnh – lễ phép – giữ tự trọng kèm 3 mẫu câu đối đáp hạ nhiệt.",
+          "Đối thoại 4 bước vào 'Thời điểm Vàng' khi cả 2 đã nguôi và thống nhất 'Mật mã gia đình' cho lần sau."
+        ],
+        caution: [
+          "Nhấn mạnh ranh giới an toàn: Hiểu cho sự mệt mỏi của người lớn KHÔNG có nghĩa là con phải nhận lỗi oan hay chịu đựng tổn thương kéo dài.",
+          "Bố/Mẹ nên làm gương bằng việc dũng cảm xin lỗi khi chính mình mệt nên lỡ nóng vội."
+        ],
+        later: [
+          "Mở rộng (12–18 tuổi): Quản trị xung đột thế hệ, ranh giới tâm lý lành mạnh trong gia đình và nơi học tập/làm việc."
+        ],
+        canInjectMoney: false
       };
     }
 
@@ -867,6 +901,120 @@ Hãy trả lời trực tiếp cho bé bằng tiếng Việt thật ấm áp, t�
 3. Khuyến khích bé: nếu vẫn nghiêng về góc nhìn của mình, bé cứ bấm "Vẫn nghiêng về ý mình" để trò chuyện thêm cùng Bố/Mẹ.`;
 
     return await this.callGeminiHydrogen(apiKey, prompt, false, modelId);
+  },
+
+  /**
+   * AI soạn nhanh 1 bộ giáo trình nhiều bài cá nhân hóa theo hồ sơ bé (hoặc khoảng tuổi)
+   */
+  async generateCurriculumPackWithAI(apiKey, targetContext, options, existingTitles, modelId = "gemini-4-hydrogen") {
+    const lessonCount = Math.max(1, Math.min(7, Number(options && options.lessonCount) || 3));
+    const curriculumTitle = (options && options.curriculumTitle) || "Bộ giáo trình kỹ năng mềm";
+    const focusNote = (options && options.focusNote) || "";
+    const recentChangesText = (options && options.recentChangesText) || "";
+    const covered = (existingTitles || []).filter(Boolean).map((t) => `- ${t}`).join("\n");
+
+    const prompt = `Bạn là chuyên gia thiết kế giáo trình kỹ năng mềm, tư duy phản biện, tâm lý học xã hội và nhân cách đạo đức cho trẻ em Việt Nam.
+Hãy thiết kế ${lessonCount} bài học nối tiếp nhau theo mạch sư phạm tăng dần cho bộ giáo trình: "${curriculumTitle}".
+
+Thông tin đối tượng học:
+${targetContext}
+${recentChangesText ? `\nThay đổi thông tin gần đây cần lưu ý:\n${recentChangesText}` : ""}
+${focusNote ? `\nYêu cầu / mục tiêu bổ sung của người soạn giáo trình:\n${focusNote}` : ""}
+${covered ? `\nCác bài đã có (KHÔNG trùng lặp chủ đề):\n${covered}` : ""}
+
+Yêu cầu sư phạm nghiêm ngặt:
+1. Tạo đúng ${lessonCount} bài học khác nhau, có mạch kết nối tự nhiên từ nền tảng đến ứng dụng.
+2. Mỗi bài đều bắt đầu bằng mồi tò mò / nghịch lý (không giáo điều rao giảng), gắn ví dụ gần gũi với độ tuổi, sở thích và bối cảnh của bé.
+3. Trong phần tình huống (quiz): KHÔNG phán xét "Đúng rồi!" hay "Sai rồi!" cứng nhắc. Mọi lựa chọn là một xu hướng suy nghĩ; lựa chọn "best": true được khen là "một ý rất hay".
+4. Trả về JSON đúng cấu trúc sau:
+{
+  "description": "1-2 câu mô tả mục tiêu chung của bộ giáo trình",
+  "lessons": [
+    {
+      "title": "Tên bài học hấp dẫn",
+      "pillar": "Tên trụ cột (VD: Tư duy phản biện / Tâm lý xã hội / Giao tiếp / Nhân cách)",
+      "pillarColor": "blue hoặc green hoặc amber hoặc rose hoặc violet",
+      "tags": ["curiosity", "empathy"],
+      "hook": "Câu hỏi/nghịch lý mở đầu (2-3 câu)",
+      "theory": ["Ý cốt lõi 1", "Ý cốt lõi 2", "Ý cốt lõi 3"],
+      "imageCaption": "Chú thích ngắn cho tranh tình huống",
+      "visualStory": "Truyện tình huống sinh động (3-4 câu)",
+      "quiz": [
+        {
+          "category": "curiosity hoặc empathy hoặc kindness",
+          "points": 15,
+          "q": "Câu hỏi tình huống 1?",
+          "options": [
+            { "text": "Lựa chọn A", "best": false, "feedback": "Phản hồi tôn trọng, nêu góc nhìn cần cân nhắc thêm" },
+            { "text": "Lựa chọn B", "best": true, "feedback": "Một ý rất hay! (+15 điểm) Giải thích ngắn vì sao hướng này hài hòa" }
+          ]
+        },
+        {
+          "category": "empathy",
+          "points": 15,
+          "q": "Câu hỏi tình huống 2?",
+          "options": [
+            { "text": "Lựa chọn A", "best": true, "feedback": "Ý tưởng rất tinh tế! (+15 điểm) Giải thích ngắn" },
+            { "text": "Lựa chọn B", "best": false, "feedback": "Phản hồi khách quan về xu hướng này" }
+          ]
+        }
+      ],
+      "openQuestion": "1 câu hỏi mở để Bố/Mẹ trò chuyện với bé (hoặc chuỗi rỗng nếu bài ngắn)",
+      "parentRubric": "Gợi ý chấm 1–5 sao cho Bố/Mẹ",
+      "realLifeMission": "Nhiệm vụ 2 phút thực hành ngoài đời cùng gia đình"
+    }
+  ]
+}`;
+
+    const aiRes = await this.callGeminiHydrogen(apiKey, prompt, true, modelId);
+    const validColors = ["blue", "green", "amber", "rose", "violet"];
+    const imageMap = {
+      blue: "assets/images/lesson1_fact_opinion.jpg",
+      rose: "assets/images/lesson2_empathy_emotions.jpg",
+      amber: "assets/images/lesson3_curiosity_questions.jpg",
+      violet: "assets/images/lesson4_peer_pressure.jpg",
+      green: "assets/images/lesson6_kindness_boundaries.jpg"
+    };
+    const minAge = Number((options && options.minAge) || 6);
+    const maxAge = Number((options && options.maxAge) || 12);
+    const rawLessons = Array.isArray(aiRes && aiRes.lessons) ? aiRes.lessons : [];
+    const now = Date.now();
+    const lessons = rawLessons.map((item, idx) => {
+      const color = validColors.includes(item.pillarColor) ? item.pillarColor : "blue";
+      const title = String(item.title || `Bài học ${idx + 1}`).trim();
+      const isMoney = title.toLowerCase().includes("tiền") || title.toLowerCase().includes("tiết kiệm");
+      const openQ = String(item.openQuestion || "").trim();
+      return {
+        id: `cl_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        topicKey: this.normalizeTopicKey(title) || `curr-bai-${now}-${idx}`,
+        minAge,
+        maxAge,
+        tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["curiosity", "empathy"],
+        dayLabel: `Bài ${idx + 1}`,
+        pillar: String(item.pillar || "Kỹ năng mềm").trim(),
+        pillarColor: color,
+        title,
+        durationWeekday: 15,
+        durationWeekend: 25,
+        hasOpenQuestion: Boolean(openQ),
+        isCurriculumLesson: true,
+        isAiGenerated: true,
+        image: isMoney ? "assets/images/lesson5_money_needs_wants.jpg" : imageMap[color],
+        imageCaption: String(item.imageCaption || "Quan sát tình huống và suy nghĩ từ nhiều góc nhìn.").trim(),
+        hook: String(item.hook || "").trim(),
+        theory: Array.isArray(item.theory) ? item.theory.map((t) => String(t || "").trim()).filter(Boolean) : [],
+        visualStory: String(item.visualStory || "").trim(),
+        quiz: Array.isArray(item.quiz) ? item.quiz : [],
+        openQuestion: openQ || null,
+        parentRubric: String(item.parentRubric || "Đánh giá 1–5 sao theo chiều sâu suy nghĩ của con.").trim(),
+        realLifeMission: String(item.realLifeMission || "Chia sẻ lại điều thú vị nhất con học được hôm nay với Bố/Mẹ.").trim()
+      };
+    });
+
+    return {
+      description: String((aiRes && aiRes.description) || "").trim(),
+      lessons
+    };
   },
 
   /**

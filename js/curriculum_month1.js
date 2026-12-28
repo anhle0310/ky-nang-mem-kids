@@ -1024,5 +1024,288 @@ window.Month1ExtraLessons = [
     openQuestion: "Chúc mừng con hoàn thành 30 ngày! Con hãy viết 3 điều làm 'La bàn sống của riêng con' và 1 chủ đề con đang cực kỳ tò mò muốn học tiếp ở Tháng 2 nhé!",
     parentRubric: "Đánh giá 1–5 điểm: Bố/Mẹ hãy cùng con trao thưởng 1 trải nghiệm gia đình đặc biệt cho cột mốc 30 ngày và ghi lại mong muốn của con cho Tháng 2!",
     realLifeMission: "Nhiệm vụ đặc biệt Ngày 30: Tổ chức một buổi 'Hội đồng Gia đình' nhỏ 15 phút để con chia sẻ 3 quy tắc vàng của mình với Bố Mẹ và các em!"
+  },
+
+  // ==================== CHUYÊN ĐỀ TUẦN 5: TƯ DUY BIỆN CHỨNG KHI NGƯỜI LỚN CÁU GIẬN ====================
+  {
+    id: "adult_anger_1",
+    week: 5,
+    order: 31,
+    topicKey: "tu-duy-bien-chung-khi-nguoi-lon-cau-gian-vo-co",
+    minAge: 6,
+    maxAge: 16,
+    tags: ["perspective", "empathy", "fact_opinion", "curiosity"],
+    dayLabel: "Tuần 5 • Chuyên đề Biện chứng 1",
+    pillar: "Tư duy Biện chứng & Tâm lý",
+    pillarColor: "violet",
+    title: "Khi Người lớn Cáu giận không rõ lý do: Tảng băng trôi & Tư duy Biện chứng",
+    durationWeekday: 15,
+    durationWeekend: 25,
+    hasOpenQuestion: true,
+    image: "assets/images/lesson2_empathy_emotions.jpg",
+    imageCaption: "Cơn cáu giận của người lớn giống phần nổi của tảng băng trôi: đằng sau nó có thể là một lỗi nhỏ con chưa thấy, hoặc một chiếc ly căng thẳng đã đầy tràn từ trước.",
+    hook: "Con vừa mang cốc nước tới bàn thì Bố/Mẹ bỗng gắt lên rất to dù con chẳng làm đổ giọt nào! Lúc đó, bộ não hay nhảy ngay sang 1 trong 2 cực đoan: 'Chắc tại mình hư lắm' hoặc 'Bố/Mẹ thật vô lý, ghét mình rồi!'. Theo con, có tồn tại một góc nhìn thứ ba công bằng và sâu sắc hơn không?",
+    theory: [
+      "Tư duy biện chứng là nhìn cả hai mặt cùng tồn tại trong bối cảnh thực tế thay vì phán xét trắng–đen: (1) Cảm xúc bất ngờ, tủi thân của con là có thật và đáng tôn trọng; đồng thời (2) Người lớn cũng có giới hạn chịu đựng và đôi khi mất kiểm soát cảm xúc.",
+      "Hai khả năng đằng sau cơn giận không rõ nguyên nhân: (a) Có một nguyên nhân con vô tình chưa nhận ra (gây nguy hiểm, lặp lại việc đã nhắc, làm gián đoạn việc gấp); HOẶC (b) Cơn giận 'lạc địa chỉ' (trông như vô cớ) vì chiếc 'ly nước căng thẳng' của người lớn đã đầy 99% từ công việc, tắc đường, đau đầu hay lo toan — chỉ 1 tiếng động nhỏ cũng làm tràn ly.",
+      "Nguyên tắc công bằng: Hiểu được người lớn đang quá tải KHÔNG có nghĩa là con phải tự nhận hết lỗi về mình — một người lớn mệt mỏi và nóng nảy vẫn có thể đang rất thương con, chỉ là cách họ xả cảm xúc lúc đó chưa khéo."
+    ],
+    girl6Note: "Bố/Mẹ dùng 1 cốc nước đầy gần miệng làm ví dụ trực quan: chỉ thêm 1 giọt nước nhỏ là tràn, để bé hiểu vì sao đôi khi người lớn cáu bất ngờ không phải vì bé hư.",
+    visualStory: "Chiều nay Mẹ đi làm về sau 2 tiếng kẹt xe và bị sếp phê bình. Về tới cửa, thấy đôi dép của Nam để hơi lệch, Mẹ bỗng quát rất lớn. Ban đầu Nam giật mình tủi thân định nghĩ 'Mẹ ghét mình rồi!'. Nhưng Nam nhớ tới Tư duy Biện chứng: 'Dép để lệch là việc nhỏ xíu — chắc hôm nay Mẹ đang mang một tảng đá áp lực rất nặng trong lòng nên ly nước cảm xúc bị tràn!'. Nhờ tách bạch được sự việc, Nam không còn thấy mình là đứa trẻ xấu nữa.",
+    quiz: [
+      {
+        category: "curiosity",
+        points: 15,
+        q: "Khi một người lớn bỗng nổi nóng mà con hoàn toàn không hiểu lý do, suy nghĩ nào thể hiện Tư duy Biện chứng (đa chiều, đặt trong bối cảnh)?",
+        options: [
+          {
+            text: "'Chắc chắn mình là đứa trẻ hư hỏng, chẳng làm được việc gì nên hồn.'",
+            best: false,
+            feedback: "Xu hướng tự đổ hết lỗi lên bản thân khi chưa rõ sự thật dễ làm con tổn thương lòng tự trọng. Một cơn cáu giận của người khác không phải là bản án về giá trị của con."
+          },
+          {
+            text: "'Cơn giận này làm mình hơi sợ và chưa rõ nguyên nhân — có thể mình vô tình sơ suất gì đó, hoặc người lớn đang quá tải chuyện khác nên giận lây. Mình cần bình tĩnh quan sát đã.'",
+            best: true,
+            feedback: "Một ý rất hay và sắc sảo! (+15 điểm Thám tử) Con vừa công nhận cảm xúc thật của mình, vừa mở rộng góc nhìn đặt cơn giận vào đúng bối cảnh nhân – quả."
+          },
+          {
+            text: "'Người lớn lúc nào cũng vô lý và hết thương mình rồi!'",
+            best: false,
+            feedback: "Góc nhìn này dễ xuất hiện khi ta đang ấm ức, nhưng kết luận tuyệt đối 'lúc nào cũng / hết thương' thường bỏ qua hoàn cảnh nhất thời và khiến hai người xa cách hơn."
+          }
+        ]
+      },
+      {
+        category: "empathy",
+        points: 15,
+        q: "Hiểu rằng người lớn đôi khi cáu giận 'lạc địa chỉ' (vô cớ với con) vì quá mệt mỏi có nghĩa là gì?",
+        options: [
+          {
+            text: "Nghĩa là lỗi đó KHÔNG phải của con, nhưng con hiểu được nguyên nhân để không hoảng loạn và chọn cách ứng xử khôn ngoan hơn.",
+            best: true,
+            feedback: "Ý tưởng rất tinh tế! (+15 điểm Thấu hiểu) Thấu hiểu bối cảnh giúp con giữ cái đầu tỉnh táo mà vẫn bảo vệ trọn vẹn lòng tự trọng của mình."
+          },
+          {
+            text: "Nghĩa là con phải tự nhận hết lỗi về mình dù con không làm sai gì cả.",
+            best: false,
+            feedback: "Nhận lỗi oan để làm hài lòng người khác có thể khiến con chịu ấm ức kéo dài. Hiểu cho sự mệt mỏi của người lớn khác với việc tự nhận lỗi không thuộc về mình."
+          }
+        ]
+      }
+    ],
+    openQuestion: "Con có từng gặp một lần người lớn (bố mẹ, ông bà, thầy cô) cáu giận mà lúc đó con không hiểu vì sao không? Nếu dùng 'Chiếc kính Biện chứng' nhìn lại chuyện đó bây giờ, con đoán có những nguyên nhân ẩn nào đằng sau?",
+    parentRubric: "Đánh giá 1–5 sao: Khuyến khích con nói thật cảm giác lúc bị mắng mà không sợ bị phạt; Bố/Mẹ cũng có thể dũng cảm chia sẻ 1 lần chính mình từng mệt nên cáu oan để làm gương cho con.",
+    realLifeMission: "Nhiệm vụ 2 phút: Hỏi Bố hoặc Mẹ 'Có bao giờ hồi nhỏ Bố/Mẹ cũng từng bị người lớn mắng oan lúc họ đang mệt không? Lúc đó Bố/Mẹ thấy thế nào?'"
+  },
+
+  {
+    id: "adult_anger_2",
+    week: 5,
+    order: 32,
+    topicKey: "giai-quyet-tam-ly-ngay-lap-tuc-va-lau-dai-khi-bi-cau-gian",
+    minAge: 6,
+    maxAge: 16,
+    tags: ["empathy", "boundaries", "ethics"],
+    dayLabel: "Tuần 5 • Chuyên đề Biện chứng 2",
+    pillar: "Sức khỏe Tâm lý & Tự chủ",
+    pillarColor: "rose",
+    title: "Tâm lý Vững vàng trước Cơn bão: Sơ cứu Ngay lập tức & Bảo vệ Lâu dài",
+    durationWeekday: 15,
+    durationWeekend: 25,
+    hasOpenQuestion: true,
+    image: "assets/images/lesson4_peer_pressure.jpg",
+    imageCaption: "Khi cơn bão cảm xúc bất ngờ ập tới, con cần 'lá chắn sơ cứu' cho 10 giây đầu và 'bộ lọc lành mạnh' để trái tim không mang vết xước lâu dài.",
+    hook: "Vì sao có những bạn bị người lớn quát oan một lần thì buồn mất cả tuần và sợ hãi không dám nói chuyện nữa, còn có bạn tuy vẫn buồn nhưng rất nhanh lấy lại bình tĩnh và không tự ghét bản thân? Bí mật nằm ở cách chăm sóc tâm lý bên trong!",
+    theory: [
+      "Sơ cứu tâm lý NGAY LẬP TỨC (3 bước trong 10 giây): (1) Dựng lá chắn thầm trong đầu: 'Đây là cơn bão của người lớn, chưa phải lỗi của mình'; (2) Hạ nhiệt cơ thể bằng cách hít vào 4 giây – thở ra 4 giây, thả lỏng hai vai và bàn tay; (3) Giữ khoảng lùi an toàn, chờ cơn sóng cao nhất đi qua.",
+      "Bảo vệ tâm lý LÂU DÀI (không để tổn thương tích tụ): Tách bạch 'Hành vi cụ thể' (có thể rút kinh nghiệm nếu đúng là mình sơ suất) với 'Giá trị con người' (con vẫn luôn đáng quý, không bao giờ là đồ bỏ đi hay vô dụng).",
+      "Xả cảm xúc đúng cách & giữ ranh giới an toàn: Không nuốt giận hay tự trách âm ỉ nhiều ngày — hãy viết ra giấy, vẽ cảm xúc hoặc tâm sự với người lớn đáng tin cậy (Bố/Mẹ còn lại, ông bà, thầy cô) nếu cơn giận vô cớ lặp lại làm con sợ hãi kéo dài."
+    ],
+    girl6Note: "Cùng bé tập 'Tư thế siêu anh hùng bình tĩnh': đặt tay lên bụng, thổi nhẹ như thổi bong bóng xà phòng 3 lần mỗi khi thấy tim đập nhanh vì ai đó nói to.",
+    visualStory: "Tối qua, vì quá sốt ruột chuyện công việc mà chú của Minh lỡ gắt ầm lên khi Minh chỉ hỏi mượn cái kéo. Tim Minh đập thình thịch, mắt cay xè. Thay vì chạy vào góc khóc nức nở rồi nghĩ 'Chẳng ai thích mình', Minh thả lỏng vai, hít thở 3 nhịp chậm và tự nhủ: 'Mình chỉ hỏi mượn kéo bình thường, không làm gì sai — chú đang căng thẳng thôi'. Tối đó Minh viết cảm giác buồn vào sổ tay và kể nhẹ với Mẹ, sáng hôm sau lòng Minh lại nhẹ tênh.",
+    quiz: [
+      {
+        category: "empathy",
+        points: 15,
+        q: "Ngay trong giây phút người lớn đang lớn tiếng bất ngờ khiến tim con đập nhanh và hơi hoảng, bước sơ cứu tâm lý ĐẦU TIÊN giúp con vững vàng là gì?",
+        options: [
+          {
+            text: "Hít thở chậm, thả lỏng vai và tự nhủ: 'Bình tĩnh đã, cơn nóng này chưa chắc là lỗi của mình — mình giữ an toàn cảm xúc trước.'",
+            best: true,
+            feedback: "Một ý rất hay! (+15 điểm Thấu hiểu) Khi cơ thể dịu nhịp thở, bộ não lý trí sẽ giữ được sự tỉnh táo thay vì rơi vào hoảng loạn hay bật lại theo bản năng."
+          },
+          {
+            text: "Tự mắng mình trong đầu thật nhiều để nhanh hết bị chú ý.",
+            best: false,
+            feedback: "Tự tấn công bản thân khi đang căng thẳng sẽ khiến con chịu tổn thương kép — vừa từ bên ngoài, vừa từ chính suy nghĩ của mình."
+          },
+          {
+            text: "Gào to hơn để át tiếng người lớn ngay lúc đó.",
+            best: false,
+            feedback: "Phản xạ này dễ đẩy nhịp tim và sự căng thẳng của cả hai lên đỉnh điểm, khiến con càng mệt mỏi hơn về sau."
+          }
+        ]
+      },
+      {
+        category: "kindness",
+        points: 15,
+        q: "Về LÂU DÀI, thói quen nào giúp tâm lý con khỏe mạnh sau những lần gặp cơn giận bất ngờ từ người lớn?",
+        options: [
+          {
+            text: "Khép kín hoàn toàn, không bao giờ kể cảm xúc thật với ai nữa để đỡ bị mắng.",
+            best: false,
+            feedback: "Đóng chặt cảm xúc có thể tạo cảm giác an toàn tạm thời, nhưng lâu dài sẽ làm con thấy cô đơn và khó kết nối với những người thương con."
+          },
+          {
+            text: "Gọi tên rõ nỗi buồn của mình (viết/vẽ/tâm sự), không dán nhãn xấu lên bản thân và chia sẻ với người tin cậy nếu việc đó lặp lại nhiều lần.",
+            best: true,
+            feedback: "Một góc nhìn rất lành mạnh! (+15 điểm Nhân ái với chính mình) Biết chăm sóc cảm xúc và tìm sự nâng đỡ đúng lúc là nền tảng của sức khỏe tinh thần bền vững."
+          }
+        ]
+      }
+    ],
+    openQuestion: "Khi lỡ bị ai đó lớn tiếng làm con buồn hoặc giật mình, điều gì thường giúp trái tim con nguôi lại nhanh nhất (thở chậm, ôm gấu bông, viết ra giấy, uống ngụm nước hay tâm sự với một người tin cậy)?",
+    parentRubric: "Đánh giá 1–5 sao: Ghi nhận mọi 'công cụ hạ nhiệt' mà con tự chọn cho bản thân và giúp con chuẩn bị sẵn 1 góc bình yên nhỏ trong nhà khi con cần nghỉ 5 phút.",
+    realLifeMission: "Nhiệm vụ 2 phút: Tự thiết kế 'Bộ sơ cứu 3 món' cho trái tim con (1 động tác thở + 1 câu tự nhủ + 1 người để tâm sự) và kể lại cho Bố/Mẹ nghe!"
+  },
+
+  {
+    id: "adult_anger_3",
+    week: 5,
+    order: 33,
+    topicKey: "thai-do-va-cach-doi-dap-hop-ly-khi-nguoi-lon-nong-gian",
+    minAge: 7,
+    maxAge: 16,
+    tags: ["social", "boundaries", "debate", "empathy"],
+    dayLabel: "Tuần 5 • Chuyên đề Biện chứng 3",
+    pillar: "Giao tiếp & Bản lĩnh Ứng xử",
+    pillarColor: "blue",
+    title: "Thái độ & Cách Đối đáp Hợp lý: Điềm tĩnh, Lễ phép mà vẫn Giữ Tự trọng",
+    durationWeekday: 15,
+    durationWeekend: 30,
+    hasOpenQuestion: true,
+    image: "assets/images/lesson6_kindness_boundaries.jpg",
+    imageCaption: "Bản lĩnh không nằm ở việc cãi to hơn, cũng không phải sợ sệt nhận lỗi oan — mà ở giọng nói điềm tĩnh, lễ phép và rõ ràng.",
+    hook: "Khi bị người lớn gắt lên vô cớ, nếu con cãi tay đôi và đóng sầm cửa thì lửa bùng to hơn; còn nếu con cứ cúi gằm nhận lỗi oan thì trong lòng ấm ức mãi. Vậy đâu là thái độ và câu nói 'vừa hạ nhiệt, vừa giữ được tự trọng'?",
+    theory: [
+      "Thái độ vàng — Tránh 2 thái cực: Không 'đổ dầu vào lửa' (trừng mắt, liếc xéo, nói móc 'Lúc nào cũng mắng vô cớ!', đập đồ) và cũng không 'đánh mất mình' (run sợ nhận lỗi không phải của mình hoặc dỗi ngầm cả tuần).",
+      "Ngôn ngữ cơ thể & giọng nói hạ nhiệt: Hạ tông giọng nhỏ và chậm hơn người đang nóng 1 nhịp, giữ tư thế ngay ngắn, ánh mắt bình tĩnh lễ phép — sự điềm tĩnh của con thường tự nhiên làm cơn nóng của người lớn chững lại.",
+      "3 mẫu câu đối đáp hợp lý theo từng tình huống: (1) Chưa rõ lý do: 'Con thấy Bố/Mẹ đang rất mệt, con chưa rõ mình làm sai ở đâu, Bố/Mẹ nói chậm lại cho con nghe được không ạ?'; (2) Người lớn quá nóng chưa nghe được: 'Con biết Bố/Mẹ đang căng thẳng, con xin phép ra góc bàn ngồi 5 phút rồi mình nói tiếp ạ'; (3) Bị hiểu lầm: 'Thật sự việc đó con không làm ạ, lát nữa bình tĩnh hơn con xin kể rõ đầu đuôi cho Bố/Mẹ nghe nhé.'"
+    ],
+    visualStory: "Cốc sữa trên bàn bị đổ ướt tập hồ sơ, Bố vừa bước vào tưởng Khoa làm đổ nên mắng gay gắt. Khoa rất muốn hét lên 'Bố vô lý quá, con có làm đâu!'. Nhưng Khoa hít 1 hơi, nhìn thẳng bình tĩnh và nói giọng nhỏ rõ ràng: 'Bố ơi, con thấy hồ sơ ướt nên Bố rất lo. Nhưng thật sự lúc nãy chú mèo nhảy lên bàn làm đổ, không phải con ạ. Để con lấy khăn lau cùng Bố trước, xong con kể lại cho Bố nghe nhé.' Nghe giọng điềm tĩnh của con, Bố khựng lại ngay, dịu giọng và nói: 'Ồ, Bố xin lỗi vì nóng vội chưa hỏi kỹ con!'",
+    quiz: [
+      {
+        category: "empathy",
+        points: 15,
+        q: "Người lớn đang rất căng thẳng và gắt lên với con về một việc con không hiểu lý do. Cách đối đáp nào vừa giữ được lễ phép vừa giúp hạ nhiệt tình huống?",
+        options: [
+          {
+            text: "Nói giọng nhỏ, chậm và rõ: 'Con thấy Bố/Mẹ đang rất mệt/giận, con chưa rõ con đã làm sai chỗ nào ạ. Bố/Mẹ chỉ giúp con hoặc chờ 5 phút nữa mình nói chuyện nhé ạ.'",
+            best: true,
+            feedback: "Một ý rất hay! (+15 điểm Thấu hiểu & Giao tiếp) Câu nói vừa thể hiện sự tôn trọng, vừa giữ vững ranh giới tự trọng và kéo cuộc trò chuyện trở lại vùng bình tĩnh."
+          },
+          {
+            text: "Khoanh tay lườm lại rồi nói to: 'Bố/Mẹ toàn trút giận vô cớ lên đầu con!'",
+            best: false,
+            feedback: "Cảm giác bức xúc rất dễ khiến ta muốn nói câu này, nhưng khi người lớn đang ở đỉnh nóng giận, cách đáp gắt thường làm cuộc cãi vã bùng to hơn và họ không còn nghe ra nỗi oan của con."
+          },
+          {
+            text: "Vội vàng nói 'Vâng, tất cả là lỗi của con!' dù con không hiểu chuyện gì, rồi vào phòng khóc một mình.",
+            best: false,
+            feedback: "Nhận lỗi cho xong chuyện có thể dập tắt tiếng mắng lúc đó, nhưng lại khiến con chịu oan ức và người lớn cũng không nhận ra họ đang hiểu nhầm con."
+          }
+        ]
+      },
+      {
+        category: "curiosity",
+        points: 15,
+        q: "Khi con muốn giải thích rằng mình bị hiểu lầm (như chuyện chú mèo làm đổ cốc nước), cách nói nào dễ được người lớn lắng nghe nhất?",
+        options: [
+          {
+            text: "Chỉ tập trung kể rõ sự thật ngắn gọn bằng giọng bình tĩnh, đồng thời đề nghị cùng xử lý việc trước mắt trước khi giải thích dài dòng.",
+            best: true,
+            feedback: "Rất bản lĩnh và thông minh! (+15 điểm Phản biện) Khi nỗi lo trước mắt (như hồ sơ bị ướt) được chia sẻ, não lý trí của người lớn sẽ mở ra để lắng nghe sự thật."
+          },
+          {
+            text: "Đứng tranh cãi thật lâu xem ai đúng ai sai trong khi nước vẫn đang chảy ướt hết giấy tờ.",
+            best: false,
+            feedback: "Khi sự cố trước mắt chưa được xử lý, cảm giác sốt ruột sẽ khiến người lớn càng khó tập trung nghe lời giải thích của con."
+          }
+        ]
+      }
+    ],
+    openQuestion: "Trong 3 mẫu câu đối đáp ở bài học (hỏi rõ nguyên nhân / xin nghỉ 5 phút / nói rõ sự thật khi bị hiểu lầm), con thấy câu nào hợp với tính cách của con nhất? Con có muốn tự chế lại thành câu nói theo phong cách tự nhiên của riêng con không?",
+    parentRubric: "Đánh giá 1–5 sao: Khuyến khích con thử đọc thành tiếng câu đối đáp con chọn bằng giọng điềm tĩnh; Bố/Mẹ đóng vai ngược lại để hai người cùng tập dượt vui vẻ.",
+    realLifeMission: "Nhiệm vụ 2 phút: Diễn thử 1 tình huống vui cùng Bố/Mẹ — Bố/Mẹ giả vờ đang cáu vì chiếc cốc đổ, còn con thực hành nói 1 câu đối đáp vừa lễ phép vừa bình tĩnh!"
+  },
+
+  {
+    id: "adult_anger_4",
+    week: 5,
+    order: 34,
+    topicKey: "tuong-tac-voi-nguoi-lon-giai-quyet-van-de-giua-hai-nguoi",
+    minAge: 8,
+    maxAge: 18,
+    tags: ["debate", "perspective", "empathy", "ethics", "boundaries"],
+    dayLabel: "Tuần 5 • Chuyên đề Biện chứng 4",
+    pillar: "Đối thoại & Giải quyết Xung đột",
+    pillarColor: "green",
+    title: "Cầu nối Hai Chiều: Cách Tương tác với Người lớn để Giải quyết Tận gốc",
+    durationWeekday: 20,
+    durationWeekend: 35,
+    hasOpenQuestion: true,
+    image: "assets/images/lesson1_fact_opinion.jpg",
+    imageCaption: "Không bao giờ 'họp giải quyết vấn đề' giữa lúc cơn bão đang nổi — hãy mở chiếc cầu đối thoại vào Thời điểm Vàng khi cả hai đều đã bình tĩnh.",
+    hook: "Sau khi cơn cáu giận đã đi qua, nhiều gia đình chọn cách 'lờ đi coi như chưa có chuyện gì'. Nhưng nếu lần sau chuyện đó lại lặp lại thì sao? Làm thế nào để một bạn nhỏ vẫn có thể trò chuyện bình đẳng, tôn trọng và cùng người lớn tháo gỡ tận gốc vấn đề giữa hai người?",
+    theory: [
+      "Chọn 'Thời điểm Vàng': Tuyệt đối không tranh luận đúng–sai lúc đang căng thẳng. Hãy đợi 20–30 phút hoặc tối hôm đó khi cả hai đã ăn cơm, thư giãn và 'não suy nghĩ' đã bật lại hoàn toàn.",
+      "Công thức Đối thoại 4 Bước ('Cầu nối Hai Chiều'): (1) Xin phép mở lời nhẹ nhàng ('Bố/Mẹ ơi, con muốn nói chuyện 2 phút về chuyện lúc chiều để hai người hiểu nhau hơn ạ'); (2) Nói bằng 'Con cảm thấy...' (I-statement) thay vì buộc tội ('Lúc đó con bất ngờ và hơi buồn vì chưa rõ lý do'); (3) Hỏi thăm để lắng nghe góc nhìn của người lớn ('Do con có sơ suất gì hay hôm nay Bố/Mẹ có chuyện mệt ạ?'); (4) Cùng lập 'Quy ước lần sau'.",
+      "Xây 'Mật mã phối hợp' & Ranh giới an toàn: Hai người có thể thống nhất 1 tín hiệu (VD: khi người lớn quá mệt sắp cáu thì nói 'Đèn Vàng' để con chủ động giữ yên lặng, tránh trút giận oan lên con). Và nhớ: nếu một người lớn thường xuyên trút giận làm tổn thương con mà không thay đổi, con luôn có quyền tìm đến một người lớn đáng tin cậy khác (Bố/Mẹ còn lại, ông bà, thầy cô) để được lắng nghe và bảo vệ."
+    ],
+    visualStory: "Tối hôm sau khi cả nhà đang ăn hoa quả vui vẻ, An nhẹ nhàng bảo Mẹ: 'Mẹ ơi, con hỏi chuyện chiều qua một chút được không? Lúc Mẹ gắt khi con chưa kịp cất sách, con hơi giật mình và buồn vì con đang làm dở bài. Có phải hôm qua Mẹ rất mệt không ạ?'. Mẹ bất ngờ rồi ôm An: 'Đúng rồi, hôm qua Mẹ đau đầu quá nên lỡ to tiếng với con, Mẹ xin lỗi nhé!'. Hai mẹ con liền nghĩ ra 'Mật mã Pin Đỏ': hôm nào Mẹ mệt còn dưới 10% pin, Mẹ sẽ báo trước để An giúp giữ yên tĩnh và hai mẹ con không hiểu lầm nhau nữa.",
+    quiz: [
+      {
+        category: "empathy",
+        points: 20,
+        q: "Khi cả hai đã bình tĩnh lại sau một lần hiểu lầm căng thẳng, câu mở lời nào dễ giúp người lớn mở lòng lắng nghe con nhất?",
+        options: [
+          {
+            text: "'Bố/Mẹ ơi, chuyện lúc chiều làm con hơi buồn vì chưa rõ lý do. Bây giờ mình nói chuyện 2 phút để con hiểu thêm ý Bố/Mẹ, và lần sau hai người phối hợp tốt hơn được không ạ?'",
+            best: true,
+            feedback: "Một cách mở lời cực kỳ trưởng thành! (+20 điểm Thấu hiểu & Đối thoại) Dùng ngôn ngữ 'Con cảm thấy...' và hướng tới giải pháp chung giúp người lớn không rơi vào thế phòng thủ."
+          },
+          {
+            text: "'Bố/Mẹ nợ con một lời xin lỗi vì chiều nay mắng con vô cớ đấy!'",
+            best: false,
+            feedback: "Mong muốn được công nhận nỗi oan là hoàn toàn dễ hiểu, nhưng mở đầu bằng giọng đòi hỏi hay buộc tội thường khiến cái tôi của người lớn dựng hàng rào phòng thủ."
+          },
+          {
+            text: "Không nói gì hết, cứ giữ ấm ức trong lòng rồi lần sau tránh mặt người lớn luôn.",
+            best: false,
+            feedback: "Tránh né giúp khỏi phải đối thoại ngay lúc đó, nhưng khoảng cách giữa hai người sẽ ngày càng xa và hiểu lầm cũ vẫn có thể lặp lại."
+          }
+        ]
+      },
+      {
+        category: "kindness",
+        points: 20,
+        q: "Tại sao bước 4 ('Cùng đặt quy ước / mật mã cho lần sau') lại cực kỳ quan trọng trong việc giải quyết vấn đề giữa hai người?",
+        options: [
+          {
+            text: "Vì nó chuyển cuộc trò chuyện từ 'ai có lỗi' sang 'lần sau cả hai cùng làm gì để tốt hơn' — cả con và người lớn đều có trách nhiệm với nhau.",
+            best: true,
+            feedback: "Xuất sắc! (+20 điểm Nhân ái & Tư duy hệ thống) Đây chính là nghệ thuật giải quyết xung đột Win–Win mà ngay cả các nhà ngoại giao và chuyên gia tâm lý cũng dùng."
+          },
+          {
+            text: "Vì nó giúp chứng minh con luôn luôn đúng còn người lớn luôn luôn sai.",
+            best: false,
+            feedback: "Mục tiêu của đối thoại hai chiều không phải để phân thắng – thua, mà để hai người hiểu nhau hơn và đối xử công bằng, tử tế hơn trong tương lai."
+          }
+        ]
+      }
+    ],
+    openQuestion: "Nếu con và Bố/Mẹ cùng tạo ra một 'Mật mã gia đình' để báo hiệu khi một trong hai người đang quá mệt hoặc sắp nổi nóng (giống 'Mật mã Pin Đỏ' hay 'Đèn Vàng'), con muốn đặt tên mật mã là gì và khi nghe mật mã đó thì hai người sẽ làm gì?",
+    parentRubric: "Đánh giá 1–5 sao: Bố/Mẹ hãy thực sự cùng con thống nhất 1 'Mật mã gia đình' dùng chung cho CẢ Bố/Mẹ lẫn con — đây là cam kết tôn trọng hai chiều cực kỳ quý giá cho sự trưởng thành tâm lý của bé.",
+    realLifeMission: "Nhiệm vụ đặc biệt cùng Bố/Mẹ: Thống nhất 1 'Mật mã hạ nhiệt' của riêng nhà mình và dán hoặc nhắc nhau thử áp dụng trong tuần này nhé!"
   }
 ];
