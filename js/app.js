@@ -250,6 +250,25 @@
     };
   }
 
+  function getBuiltInCurriculums() {
+    const out = [];
+    if (window.PrimaryStudySkillsCurriculum && window.PrimaryStudySkillsCurriculum.id) {
+      out.push(window.PrimaryStudySkillsCurriculum);
+    }
+    return out;
+  }
+
+  function ensureBuiltInCurriculums(targetState) {
+    if (!targetState) return;
+    targetState.customCurriculums = Array.isArray(targetState.customCurriculums) ? targetState.customCurriculums : [];
+    const deletedSet = new Set((targetState.deletedIds && targetState.deletedIds.curriculums) || []);
+    const existingIds = new Set(targetState.customCurriculums.map((c) => c && c.id).filter(Boolean));
+    getBuiltInCurriculums().forEach((bc) => {
+      if (deletedSet.has(bc.id) || existingIds.has(bc.id)) return;
+      targetState.customCurriculums.push(JSON.parse(JSON.stringify(bc)));
+    });
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -313,6 +332,7 @@
             notices: Array.isArray(parsed.deletedIds && parsed.deletedIds.notices) ? parsed.deletedIds.notices : []
           };
           parsed.updatedAt = Number(parsed.updatedAt || 0);
+          ensureBuiltInCurriculums(parsed);
           return parsed;
         }
       }
@@ -328,7 +348,7 @@
       byProfile[p.id] = defaultProfileState(AppData.rewards);
     });
 
-    return {
+    const freshState = {
       mode: "child",
       childTab: "today",
       activeParentId: defParent.id,
@@ -348,6 +368,8 @@
       profiles: initialProfiles,
       byProfile
     };
+    ensureBuiltInCurriculums(freshState);
+    return freshState;
   }
 
   let state = loadState();
@@ -431,6 +453,7 @@
 
       if (pullRes.data && typeof pullRes.data === "object") {
         state = CloudSync.mergeCloudIntoLocal(state, pullRes.data, ensureProfileShape);
+        ensureBuiltInCurriculums(state);
         reconcileAdminProfileSnapshots({ emitNotices: true });
       }
 
@@ -591,6 +614,11 @@
     (AppData.coreLessons || []).forEach((l) => pushEntry(l, "core", "Bài nền tảng", true));
     (window.Month1ExtraLessons || []).forEach((l) => pushEntry(l, "month1", "Giáo trình Tháng 1", true));
     (AppData.moneySeriesLessons || []).forEach((l) => pushEntry(l, "money", "Chuyên đề Tiền", true));
+    getBuiltInCurriculums().forEach((bc) => {
+      const liveCurr = (state.customCurriculums || []).find((c) => c && c.id === bc.id);
+      const srcLessons = liveCurr && Array.isArray(liveCurr.lessons) ? liveCurr.lessons : bc.lessons || [];
+      srcLessons.forEach((l) => pushEntry(l, "study_skills", bc.title || "Bộ giáo trình sẵn", true));
+    });
     (state.sharedLessonBank || []).forEach((l) => pushEntry(l, "shared", l.isManualRepo ? "Bài tự tạo" : "Kho AI", false));
 
     (state.profiles || []).forEach((pr) => {
@@ -2700,6 +2728,7 @@
                     <div class="repo-curr-card ${isActive ? "" : "is-paused"}">
                       <div class="repo-notice-badges" style="margin-bottom:6px;">
                         <span class="tag ${isActive ? "tag-green" : "tag-amber"}" style="font-size:10.5px;">${isActive ? "🟢 Đang áp dụng" : "⏸️ Tạm tắt"}</span>
+                        ${c.isBuiltInCurriculum ? `<span class="tag tag-amber" style="font-size:10.5px;">📦 Bộ chuẩn sẵn</span>` : ""}
                         <span class="tag ${c.deliveryMode === "replace" ? "tag-violet" : "tag-blue"}" style="font-size:10.5px;">
                           ${c.deliveryMode === "replace" ? "📘 Lộ trình chính" : "⭐ Ưu tiên học trước"}
                         </span>
@@ -6273,7 +6302,7 @@
       const target = (draftCurriculum.lessons || [])[idx];
       if (!target) return;
       editingRepoLessonId = target.id || `cl_edit_${idx}`;
-      draftRepoLesson = JSON.parse(JSON.stringify(target));
+      draftRepoLesson = JSON.parse(JSON.stringify(applyLessonOverride(target)));
       draftRepoLesson.quiz = Array.isArray(draftRepoLesson.quiz) ? draftRepoLesson.quiz : [];
       draftRepoLesson.theory = Array.isArray(draftRepoLesson.theory) ? draftRepoLesson.theory : [];
       draftRepoLessonMeta = {
@@ -6597,6 +6626,7 @@
         maxAge,
         deliveryMode: draftCurriculum.deliveryMode === "replace" ? "replace" : "prepend",
         isActive: draftCurriculum.isActive !== false,
+        isBuiltInCurriculum: Boolean(draftCurriculum.isBuiltInCurriculum),
         sourceNoticeId: draftCurriculum.sourceNoticeId || null,
         lessons: lessons.map((l, idx) => ({
           ...l,
@@ -6608,6 +6638,15 @@
         updatedAt: now,
         createdDateLabel: draftCurriculum.createdDateLabel || getTodayStr()
       };
+
+      // Đồng bộ lại lessonOverrides nếu bài thuộc bộ giáo trình vừa được chỉnh trực tiếp trong Trình sửa bộ giáo trình
+      if (state.lessonOverrides) {
+        savedObj.lessons.forEach((l) => {
+          if (l && l.id && state.lessonOverrides[l.id] && !state.lessonOverrides[l.id]._reset) {
+            state.lessonOverrides[l.id] = { _reset: true, _editedAt: now };
+          }
+        });
+      }
 
       state.customCurriculums = Array.isArray(state.customCurriculums) ? state.customCurriculums : [];
       const existingIdx = state.customCurriculums.findIndex((c) => c && c.id === savedObj.id);
@@ -7159,6 +7198,7 @@
               owner ? owner.customRewards : AppData.rewards
             );
           });
+          ensureBuiltInCurriculums(state);
           reconcileAdminProfileSnapshots({ emitNotices: true });
           saveState();
           showToast("✅ Đã khôi phục toàn bộ dữ liệu thành công!");

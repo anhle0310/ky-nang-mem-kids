@@ -422,6 +422,34 @@ window.Advisor = {
     }
 
     if (
+      text.includes("tập trung") ||
+      text.includes("nháp") ||
+      text.includes("gọn gàng") ||
+      text.includes("ngăn nắp") ||
+      text.includes("tiểu học") ||
+      text.includes("kỹ năng học")
+    ) {
+      return {
+        topicTitle: `Rèn Kỹ năng Học Tiểu học — 28 Ngày (${profile.ageInfo.displayAge})`,
+        badge: "ĐÃ CÓ SẴN BỘ GIÁO TRÌNH 28 NGÀY (LỚP 1 – LỚP 5)",
+        summary: `Hệ thống đã tích hợp sẵn bộ giáo trình 28 ngày "Rèn kỹ năng học tiểu học" (6–11 tuổi) trong Kho Dữ Liệu Bài Học → Bộ Giáo Trình, xây dựng song song 3 thói quen cốt lõi: Tập trung · Dùng Nháp · Gọn gàng.`,
+        now: [
+          "Tăng tính tập trung: Quy tắc bàn 3 món, khóa 3 Kẻ trộm chú ý, học chặng ngắn 10–15 phút, 'Bãi đỗ Suy nghĩ', quy tắc 5 giây khởi động & đọc dò dòng.",
+          "Kỹ năng dùng giấy nháp khoa học: Coi nháp là 'Bộ não thứ 2', chia 4 ô đánh số, đặt tính thẳng cột, vẽ sơ đồ Toán lời văn, thử tính ngược soát lỗi, và mở rộng sang dàn ý Tiếng Việt, sơ đồ nhánh Khoa học, từ vựng Tiếng Anh.",
+          "Gọn gàng ngăn nắp: Hộp bút tối giản, chữa lỗi 1 nét thanh lịch, bìa nút đựng phiếu bài tập, Nghi thức 3 phút soạn cặp buổi tối & Quy tắc 1 chạm ngoài bàn học."
+        ],
+        caution: [
+          "Với bé Lớp 1–2 (6–7 tuổi): Chia chặng ngắn 10 phút, cho bé dùng vở nháp ô ly và khen cụ thể từng bước nhỏ thay vì đòi hoàn hảo ngay.",
+          "Bạn có thể bật/tắt, chỉnh sửa từng bài hoặc chọn áp dụng riêng cho từng bé trong ⚙️ Cài Đặt → 📚 Kho bài học → 📘 Bộ giáo trình."
+        ],
+        later: [
+          "Mở rộng (12–18 tuổi): Kỹ thuật ghi chép Cornell, lập kế hoạch ôn thi dài hạn và quản lý dự án học tập độc lập."
+        ],
+        canInjectMoney: false
+      };
+    }
+
+    if (
       text.includes("cáu") ||
       text.includes("giận") ||
       text.includes("biện chứng") ||
