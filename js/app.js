@@ -1098,14 +1098,33 @@
     return Math.max(0, s.curiosity + s.empathy + s.kindness - (pState.spentPoints || 0));
   }
 
+  function isRebuttalStaleByReset(pState, key, r) {
+    if (!pState || !r) return true;
+    const m = /^(.+)_q\d+$/.exec(String(key || ""));
+    const lid = r.lessonId || (m ? m[1] : "");
+    const lessonResetTs = lid && pState.lessonResetAt ? Number(pState.lessonResetAt[lid] || 0) : 0;
+    const profileResetTs = Number(pState.lastResetAt || 0);
+    const resetTs = Math.max(lessonResetTs, profileResetTs);
+    if (!resetTs) return false;
+    const rebTs = Math.max(
+      Number(r.updatedAt || 0),
+      Number(r.parentRepliedAt || 0),
+      lid && pState.lessonActivityAt ? Number(pState.lessonActivityAt[lid] || 0) : 0
+    );
+    return resetTs > rebTs;
+  }
+
   function getPendingRebuttalsCount(pState) {
     const map = (pState && pState.quizRebuttals) || {};
-    return Object.values(map).filter((r) => r && r.childDecision === "disagree" && r.parentDecision === "pending").length;
+    return Object.entries(map).filter(
+      ([k, r]) => r && !isRebuttalStaleByReset(pState, k, r) && r.childDecision === "disagree" && r.parentDecision === "pending"
+    ).length;
   }
 
   function getAllParentReplies(pState) {
     const map = (pState && pState.quizRebuttals) || {};
     return Object.entries(map)
+      .filter(([k, r]) => r && !isRebuttalStaleByReset(pState, k, r))
       .map(([key, val]) => ({ key, ...val }))
       .filter((r) => r && r.childDecision === "disagree" && (r.parentDecision === "approved" || r.parentDecision === "rejected"))
       .sort((a, b) => Number(b.parentRepliedAt || 0) - Number(a.parentRepliedAt || 0));
@@ -5540,9 +5559,12 @@
       }
       pState.lessonResetAt = pState.lessonResetAt || {};
       pState.lessonResetAt[lessonId] = Date.now();
+      if (pState.lessonActivityAt && pState.lessonActivityAt[lessonId]) {
+        delete pState.lessonActivityAt[lessonId];
+      }
       pState.currentLessonId = lessonId;
       pState.currentStep = 0;
-      saveState({ syncCloud: true, childId: profile.id });
+      saveState({ syncCloud: true, immediate: true, childId: profile.id });
       showToast(`🔄 Đã reset "${lesson.dayLabel}" và xóa sạch phản hồi/điểm của bài này!`);
       render();
     },
@@ -5569,7 +5591,7 @@
           fresh.customOpenQuestions = old.customOpenQuestions || {};
           fresh.lastResetAt = Date.now();
           state.byProfile[profile.id] = fresh;
-          saveState({ syncCloud: true, childId: profile.id });
+          saveState({ syncCloud: true, immediate: true, childId: profile.id });
           showToast(`🗑️ Đã đưa toàn bộ hồ sơ ${profile.name} về 0 điểm và Ngày 1!`);
           render();
         }

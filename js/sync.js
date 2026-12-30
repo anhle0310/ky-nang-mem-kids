@@ -205,16 +205,21 @@ window.CloudSync = {
     });
     merged.lessonActivityAt = mergedActivityAt;
 
+    const maxResetAll = Math.max(Number((primary && primary.lastResetAt) || 0), Number((secondary && secondary.lastResetAt) || 0));
+    merged.lastResetAt = maxResetAll;
+
     const getSourceActivityTs = (src, lid, itemTs) => {
       const explicitAct = Number((src && src.lessonActivityAt && src.lessonActivityAt[lid]) || 0);
       const ownTs = Number(itemTs || 0);
-      if (explicitAct > 0 || ownTs > 0) return Math.max(explicitAct, ownTs);
-      return Number((src && src.updatedAt) || 0);
+      return Math.max(explicitAct, ownTs);
     };
     const isStaleAfterLessonReset = (src, lid, itemTs) => {
-      const resetTs = Number((mergedResetAt && mergedResetAt[lid]) || 0);
-      if (!resetTs) return false;
-      return resetTs > getSourceActivityTs(src, lid, itemTs);
+      const lessonResetTs = Number((mergedResetAt && mergedResetAt[lid]) || 0);
+      const effectiveResetTs = Math.max(lessonResetTs, maxResetAll);
+      if (!effectiveResetTs) return false;
+      const actTs = getSourceActivityTs(src, lid, itemTs);
+      // Nếu bản ghi cũ không có dấu thời gian riêng của bài (actTs === 0) hoặc cũ hơn thời điểm reset -> coi là dữ liệu cũ cần xóa
+      return effectiveResetTs > actTs;
     };
     const getRebLessonId = (key, rebObj) => {
       if (rebObj && rebObj.lessonId) return rebObj.lessonId;
@@ -321,11 +326,17 @@ window.CloudSync = {
       });
       merged.quizRebuttals = mergedReb;
 
-      // Dọn quizSubmitted/quizAnswers/lessonEarned trên primary nếu bài đó vừa bị reset mới hơn ở thiết bị kia
-      Object.keys(mergedResetAt).forEach((lid) => {
+      // Dọn quizSubmitted/quizAnswers/lessonEarned/lessonActivityAt trên primary nếu bài đó vừa bị reset mới hơn ở thiết bị kia
+      const affectedIds = new Set([
+        ...Object.keys(mergedResetAt),
+        ...Object.keys(merged.quizSubmitted || {}),
+        ...Object.keys(merged.lessonEarned || {})
+      ]);
+      affectedIds.forEach((lid) => {
         if (isStaleAfterLessonReset(primary, lid, 0)) {
           delete merged.quizSubmitted[lid];
           delete merged.lessonEarned[lid];
+          delete merged.lessonActivityAt[lid];
           Object.keys(merged.quizAnswers || {}).forEach((k) => {
             if (k.startsWith(`${lid}_q`)) delete merged.quizAnswers[k];
           });
